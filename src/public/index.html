@@ -27,10 +27,10 @@
       <a href="#/about" data-nav="about">소개</a>
     </nav>
     <div class="topbar-tools">
-      <fieldset class="mode-switch">
+      <fieldset class="mode-switch" role="radiogroup" aria-label="실행 방식">
         <legend>실행 방식</legend>
-        <label><input type="radio" name="run-mode" id="mode-live" value="live" checked> 실시간 호출</label>
-        <label><input type="radio" name="run-mode" id="mode-cache" value="cache"> 사전 계산 결과</label>
+        <label><input type="radio" name="run-mode" id="mode-live" value="live" aria-label="실시간 호출" checked> 실시간 호출</label>
+        <label><input type="radio" name="run-mode" id="mode-cache" value="cache" aria-label="사전 계산 결과"> 사전 계산 결과</label>
       </fieldset>
       <label class="reviewer-field" for="reviewer-name"><span class="reviewer-label">담당자</span><input type="text" id="reviewer-name" maxlength="60" placeholder="이름(기록용)" autocomplete="off" title="확정·수정·부서 회신·대장 등록 기록에 함께 남는 이름이에요. 스스로 적는 값이며 인증이 아니에요."></label>
       <button type="button" class="btn btn-small btn-danger-outline" id="reset-all">전체 초기화</button>

@@ -53,6 +53,8 @@ const runtime = {
   renderPending: false,
   pendingReason: null, // 등급을 낮추는 사실 수정의 사유를 받는 중 { caseId, key, value }
   editingDoc: null, // 고치는 중인 요청서 "건 id:부서 id"
+  openSteps: new Set(), // 확정 뒤 접힌 단계 중 펼친 것(저장하지 않는다)
+  openReport: false, // 07 보고서 본문을 펼쳤는지
 };
 
 let CACHE = {}; // 사전 계산 결과. 파일이 없으면 빈 객체로 둔다.
@@ -399,7 +401,9 @@ function afterEdit(caseObj, edited, beforeAssessment, at) {
   const after = liveAssessment(caseObj, edited);
   const cause = edited.edits[edited.edits.length - 1].text;
   const change = L.describeChange(beforeAssessment, after, VERDICTS, cause, at);
-  let next = { ...edited, lastChange: change ?? edited.lastChange };
+  // 수정을 모두 취소해 담당자 수정값이 하나도 없으면 "수정으로 바뀐 것" 띠도 지운다.
+  const noOverrides = Object.keys(edited.overrides.facts).length === 0 && Object.keys(edited.overrides.form).length === 0;
+  let next = { ...edited, lastChange: noOverrides ? null : (change ?? edited.lastChange) };
   next = humanLog(next, { at, no: 5, text: `수정 · ${cause}`, kind: "ok" });
   const changeText = change ? ` · 변화: ${[change.tier, change.verdict].filter(Boolean).join(", ")}` : " · 등급·판정 제안 변화 없음";
   next = L.appendLog(next, {
@@ -678,7 +682,14 @@ function jumpToLine(source, line) {
 
 function scrollToSection(id) {
   const el = $(`sec-${id}`);
-  if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  if (!el) return;
+  // 확정 뒤 접어 둔 단계는 펼친 뒤 이동한다.
+  const fold = el.querySelector("details.fold");
+  if (fold && !fold.open) {
+    runtime.openSteps.add(id);
+    fold.open = true;
+  }
+  el.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 async function copyText(text) {
@@ -700,6 +711,12 @@ async function copyText(text) {
   } catch {
     return false;
   }
+}
+
+function clearToast() {
+  clearTimeout(runtime.toastTimer);
+  runtime.toastTimer = null;
+  $("toast")?.classList.remove("show");
 }
 
 function toast(message) {
@@ -977,7 +994,14 @@ function stepLogAside(ctx) {
         { class: `stepper-item st-${st}` },
         h(
           "button",
-          { type: "button", class: "stepper-btn", id: `step-${def.id}`, onclick: () => scrollToSection(def.id) },
+          {
+            type: "button",
+            class: "stepper-btn",
+            id: `step-${def.id}`,
+            "aria-label": `${stepNum(def.no)} ${def.name} · ${L.STEP_STATE_LABELS[st]}`,
+            "aria-current": st === "active" || st === "running" ? "step" : null,
+            onclick: () => scrollToSection(def.id),
+          },
           h("span", { class: "step-mark step-num" }, stepNum(def.no)),
           h("span", { class: "stepper-name" }, def.name, h("span", { class: `stepper-who who-${def.actor}` }, WHO_LABELS[def.actor] ?? "")),
           h("span", { class: "stepper-state" }, st === "running" ? [spinner(), " "] : null, L.STEP_STATE_LABELS[st]),
@@ -1372,12 +1396,12 @@ function secApplication(ctx) {
     ["월 유지보수", numText(form.maintainHoursPerMonth, "시간")],
     ["배치 처리 가능", form.batchable === true ? "예(단가 절반)" : "아니오"],
   ];
+  const content = [dl(pairs, "kv kv-grid"), viewer("description", "자유 서술", scanResult.masked.description, review.scanDone ? hitsFor(scanResult, "description") : null)];
   return h(
     "section",
-    { class: "panel no-print", id: "sec-application", "aria-labelledby": "sec-application-h" },
+    { class: `panel no-print${review.confirmed ? " is-folded" : ""}`, id: "sec-application", "aria-labelledby": "sec-application-h" },
     h("header", { class: "panel-head" }, h("h2", { id: "sec-application-h" }, "신청서"), h("span", { class: "actor" }, "입력: 신청자 양식")),
-    dl(pairs, "kv kv-grid"),
-    viewer("description", "자유 서술", scanResult.masked.description, review.scanDone ? hitsFor(scanResult, "description") : null),
+    review.confirmed ? fold("application", `${caseObj.team || "팀 미기재"} · 월 ${numText(form.monthlyCount, "건")} · ${L.ACCOUNT_LABELS[form.accountType] ?? L.ACCOUNT_LABELS.none} · 희망 범위 ${L.SCOPE_LABELS[form.desiredScope] ?? "-"}`, content) : content,
   );
 }
 
@@ -1396,19 +1420,58 @@ function secArtifacts(ctx) {
     : h("p", { class: "muted" }, "실물(프롬프트·샘플)이 제출되지 않았어요. 결정적 검사는 자유 서술만 보고, 비용은 신청서의 추정 글자 수로 계산해요.");
   return h(
     "section",
-    { class: "panel no-print", id: "sec-artifacts", "aria-labelledby": "sec-artifacts-h" },
+    { class: `panel no-print${review.confirmed ? " is-folded" : ""}`, id: "sec-artifacts", "aria-labelledby": "sec-artifacts-h" },
     h("header", { class: "panel-head" }, h("h2", { id: "sec-artifacts-h" }, "실물"), h("span", { class: "actor" }, "입력: 신청자가 붙여넣은 프롬프트·샘플")),
+    review.confirmed && caseObj.artifacts ? fold("artifacts", "프롬프트·샘플(가린 텍스트)", body) : body,
+  );
+}
+
+/** 확정 뒤 접어 두는 부분. 한 줄 요약을 누르면 펼친다(펼친 상태는 저장하지 않는다). */
+function fold(key, summaryText, body) {
+  return h(
+    "details",
+    {
+      class: "fold",
+      open: runtime.openSteps.has(key),
+      ontoggle: (ev) => {
+        if (ev.target.open) runtime.openSteps.add(key);
+        else runtime.openSteps.delete(key);
+      },
+    },
+    h("summary", { class: "fold-summary" }, h("span", { class: "fold-text" }, summaryText), h("span", { class: "fold-hint" }, "펼치기")),
     body,
   );
 }
 
-/** 단계 패널의 틀. no 는 1~7. */
+/** 확정 뒤 접힌 단계의 한 줄 요약. */
+function stepSummary(id, ctx) {
+  const { review, scanResult, assessment } = ctx;
+  if (id === "scan") {
+    return L.scanSummary(scanResult, FINDING_LABELS);
+  }
+  if (id === "extract") {
+    const steps = Array.isArray(review.extract?.steps) ? review.extract.steps.length : 0;
+    return `단계 ${steps}개로 분해 · 사실 ${FACT_KEYS.length}개 추출(값은 05 사실 표)`;
+  }
+  if (id === "registry") {
+    if (!review.registry) return "대조하지 않음(신규로 계산)";
+    const overlaps = review.registry.matches.filter((m) => isObject(m) && m.overlap !== "none").length;
+    return `권고 ${(L.RECOMMENDATION_LABELS[review.registry.recommendation] ?? review.registry.recommendation).split("(")[0]} · 겹치는 봇 ${overlaps}건`;
+  }
+  if (id === "rules" && assessment) {
+    return `Tier ${assessment.tier} · 판정 제안 ${VERDICTS[assessment.suggestedVerdict] ?? assessment.suggestedVerdict} · 승격 조건 ${assessment.conditions.length}개 · 검토 부서 ${assessment.departments.length}곳`;
+  }
+  return "";
+}
+
+/** 단계 패널의 틀. no 는 1~7. 확정 뒤에는 01~04를 한 줄 요약으로 접는다. */
 function panel(no, ctx, options, ...body) {
   const def = L.STEP_DEFS[no - 1];
   const st = ctx.states[def.id];
+  const folded = no <= 4 && Boolean(ctx.review.confirmed) && st === "done";
   return h(
     "section",
-    { class: `panel step-panel st-${st}${def.id === "report" ? "" : " no-print"}`, id: `sec-${def.id}`, "aria-labelledby": `sec-${def.id}-h` },
+    { class: `panel step-panel st-${st}${def.id === "report" ? "" : " no-print"}${folded ? " is-folded" : ""}`, id: `sec-${def.id}`, "aria-labelledby": `sec-${def.id}-h` },
     h(
       "header",
       { class: "panel-head no-print" },
@@ -1416,7 +1479,7 @@ function panel(no, ctx, options, ...body) {
       h("span", { class: `actor actor-${def.actor} chip` }, "실행: ", options.actor ?? L.ACTOR_LABELS[def.actor]),
       badge(L.STEP_STATE_LABELS[st], STATE_KIND[st]),
     ),
-    body,
+    folded ? fold(def.id, stepSummary(def.id, ctx), body) : body,
   );
 }
 
@@ -1779,7 +1842,7 @@ function secReview(ctx) {
         ],
         badge(L.ORIGIN_LABELS[fact.origin] ?? "없음", ORIGIN_KIND[fact.origin] ?? "neutral"),
         [
-          segButtons({ idPrefix: `fact-${key}`, label: `${key} 값 고치기`, current: fact.value, disabled: locked, onPick: (value) => onFactEdit(id, key, value) }),
+          segButtons({ idPrefix: `fact-${key}`, label: `${FACT_LABELS[key] ?? key} — 값 고치기`, current: fact.value, disabled: locked, onPick: (value) => onFactEdit(id, key, value) }),
           overridden
             ? h("button", { type: "button", class: "link-btn", id: `fact-${key}-clear`, disabled: locked, onclick: () => onFactEdit(id, key, null) }, "수정 취소")
             : null,
@@ -1795,7 +1858,7 @@ function secReview(ctx) {
       { class: "question" },
       h("p", null, q.text),
       q.kind === "fact"
-        ? segButtons({ idPrefix: `q-${q.key}`, label: "확인 필요 항목에 답하기", current: null, disabled: locked, onPick: (value) => onFactEdit(id, q.key, value) })
+        ? segButtons({ idPrefix: `q-${q.key}`, label: `${q.text} — 답하기`, current: null, disabled: locked, onPick: (value) => onFactEdit(id, q.key, value) })
         : h(
             "div",
             { class: "inline-form" },
@@ -1834,7 +1897,7 @@ function secReview(ctx) {
           h("button", { type: "button", class: "btn btn-small", id: "btn-reopen", disabled: busy, onclick: () => onReopen(id) }, "확정 취소하고 다시 수정"),
         )
       : null,
-    changeBanner(review, "review"),
+    review.confirmed ? null : changeBanner(review, "review"),
     h("h3", null, `확인 필요 항목(${assessment.questions.length}개)`),
     assessment.questions.length > 0
       ? [h("p", { class: "muted small" }, "값이 비어 있거나 '모름'이라 등급·조건을 바꿀 수 있는 항목만 규칙이 골라 물어요. 여기서 바로 답할 수 있어요."), h("ul", { class: "questions" }, questionItems), inputWarning()]
@@ -1877,7 +1940,14 @@ function secReview(ctx) {
             ]
           : null,
       ),
-      h(
+      assessment.questions.some((q) => q.kind !== "fact")
+        ? h(
+            "div",
+            { class: "field" },
+            h("p", { class: "field-label" }, "대체 담당자"),
+            h("p", { class: "hint", id: "ov-backupOwner-asked" }, "위 '확인 필요 항목'에서 답해 주세요. 답한 뒤에는 여기서 고칠 수 있어요."),
+          )
+        : h(
         "div",
         { class: "field" },
         h("label", { for: "ov-backupOwner" }, "대체 담당자"),
@@ -2293,7 +2363,19 @@ function secReport(ctx) {
       ),
     ),
     busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 요청서 초안을 만드는 중이에요. 끝나면 요약과 부서별 요청서가 채워져요.") : null,
-    reportArticle(model),
+    h(
+      "details",
+      {
+        class: "fold report-fold",
+        id: "report-fold",
+        open: runtime.openReport,
+        ontoggle: (ev) => {
+          runtime.openReport = ev.target.open;
+        },
+      },
+      h("summary", { class: "fold-summary no-print" }, h("span", { class: "fold-text" }, `보고서 펼치기 · ${model.title}`), h("span", { class: "fold-hint" }, "펼치기")),
+      reportArticle(model),
+    ),
     h("details", { class: "copy-source no-print" }, h("summary", null, "복사용 텍스트 보기"), h("pre", { class: "report-text", tabindex: "0" }, text)),
   );
 }
@@ -2503,17 +2585,34 @@ function viewRegistry() {
   const rows = [...seedRows, ...userRows].map(({ entry, record }) => {
     const sourceCase = record ? findCase(record.caseId) : null;
     return [
-      [h("strong", null, entry.name), h("span", { class: "muted small" }, ` ${entry.id}`)],
+      [h("strong", null, entry.name), h("span", { class: "muted small reg-id" }, ` ${entry.id}`)],
       entry.team || "-",
       entry.owner || "-",
       [entry.tool || "-", h("span", { class: "muted small" }, ` ${L.ACCOUNT_LABELS[entry.accountType] ?? ""}`)],
       [1, 2, 3].includes(entry.tier) ? tierBadge(entry.tier) : "-",
       L.SCOPE_LABELS[entry.scope] ?? "-",
-      Array.isArray(entry.steps) && entry.steps.length > 0 ? entry.steps.join(" → ") : "-",
-      entry.description || "-",
+      Array.isArray(entry.steps) && entry.steps.length > 0 ? h("span", { class: "reg-steps", title: entry.steps.join(" → ") }, entry.steps.join(" → ")) : "-",
+      entry.description
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "reg-desc",
+              "aria-expanded": "false",
+              title: "눌러서 전체 보기",
+              onclick: (ev) => {
+                const btn = ev.currentTarget;
+                const open = btn.classList.toggle("open");
+                btn.setAttribute("aria-expanded", open ? "true" : "false");
+              },
+            },
+            entry.description,
+          )
+        : "-",
       record
         ? [
             badge("화면 등록", "info"),
+            record.registeredBy ? h("span", { class: "muted small" }, ` ${record.registeredBy}`) : null,
             h("span", { class: "muted small" }, ` ${L.fmtDateTime(record.registeredAt)}`),
             record.verdict ? conditionTracker(record) : null,
             sourceCase ? [" ", h("a", { href: `#/case/${encodeURIComponent(sourceCase.id)}` }, "심사 보기")] : null,
@@ -2534,12 +2633,27 @@ function viewRegistry() {
       { class: "lead" },
       `이미 등록된 봇 ${rows.length}건(시드 ${REGISTRY.length}건 + 화면에서 등록한 ${state.registry.length}건). ③ 대장 대조는 이 목록과 새 신청의 단계를 비교해요(한 번에 ${L.INPUT_LIMITS.registry}건까지).`,
     ),
-    table({
-      caption: "기존 봇 목록",
-      cardify: true,
-      columns: [{ label: "이름" }, { label: "팀" }, { label: "소유자" }, { label: "도구·계정" }, { label: "등급" }, { label: "범위" }, { label: "단계" }, { label: "설명" }, { label: "구분" }, { label: "관리" }],
-      rows,
-    }),
+    h(
+      "div",
+      { class: "registry-table" },
+      table({
+        caption: "기존 봇 목록(설명을 누르면 전체가 보여요)",
+        cardify: true,
+        columns: [
+          { label: "이름", class: "col-name" },
+          { label: "팀" },
+          { label: "소유자" },
+          { label: "도구·계정" },
+          { label: "등급" },
+          { label: "범위" },
+          { label: "단계", class: "col-steps" },
+          { label: "설명", class: "col-desc" },
+          { label: "구분" },
+          { label: "관리", class: "col-manage" },
+        ],
+        rows,
+      }),
+    ),
     h("p", { class: "muted small" }, "화면에서 등록한 건은 승격 조건을 이행했는지 여기서 하나씩 체크해요. 시드 항목은 가상의 설정이라 지울 수 없어요. 화면에서 등록한 항목은 이 브라우저의 저장소에만 있어요."),
   );
 }
@@ -2840,6 +2954,13 @@ function render() {
     console.error(err);
     view = crashView(err, route);
   }
+  if (routeChanged) {
+    clearToast(); // 다른 화면으로 가면 이전 화면의 알림을 바로 지운다
+    runtime.openSteps = new Set();
+    runtime.openReport = false;
+    runtime.pendingReason = null;
+    runtime.editingDoc = null;
+  }
   app.replaceChildren(view);
   runtime.justChanged = false;
   runtime.lastRouteKey = routeKey;
@@ -2848,6 +2969,7 @@ function render() {
   document.title = `${caseTitle ? `${caseTitle} · ` : ""}${ROUTE_TITLES[route.name]} — AX 게이트`;
   syncChrome(route);
   syncTimer();
+  syncNextBar();
 
   if (routeChanged) {
     window.scrollTo(0, 0);
@@ -2859,6 +2981,41 @@ function render() {
     }
     window.scrollTo(0, scrollY);
   }
+}
+
+let barObserver = null;
+
+/**
+ * 같은 일을 하는 본문 버튼(심사 시작, 대장에 등록)이 화면에 보이는 동안에는 아래 "다음 할 일" 막대를 숨긴다.
+ * 한 화면에 같은 실행 버튼이 두 개 보이지 않게 하고, 막대가 본문 버튼을 가리지 않게 한다.
+ */
+function syncNextBar() {
+  if (barObserver) barObserver.disconnect();
+  barObserver = null;
+  const bar = $("next-bar");
+  if (!bar) return;
+  const targets = ["btn-start-guide", "btn-register"].map((id) => $(id)).filter(Boolean);
+  if (targets.length === 0 || typeof IntersectionObserver !== "function") return;
+  const barHeight = bar.getBoundingClientRect().height || 80;
+  // 막대가 차지하는 화면 아래쪽은 보이는 영역에서 뺀다(막대 뒤에 가려진 버튼은 보이지 않는 것으로 친다).
+  const bottomInset = Math.round(barHeight + 24);
+  const inView = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight - bottomInset && r.width > 0;
+  };
+  const visible = new Set(targets.filter(inView).map((el) => el.id));
+  bar.classList.toggle("next-hidden", visible.size > 0);
+  barObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.add(entry.target.id);
+        else visible.delete(entry.target.id);
+      }
+      bar.classList.toggle("next-hidden", visible.size > 0);
+    },
+    { rootMargin: `0px 0px -${bottomInset}px 0px` },
+  );
+  for (const el of targets) barObserver.observe(el);
 }
 
 /**
@@ -2911,6 +3068,18 @@ function bindChrome() {
     render();
   });
   window.addEventListener("hashchange", render);
+  // 인쇄할 때는 접어 둔 보고서를 항상 펼친다.
+  window.addEventListener("beforeprint", () => {
+    for (const d of document.querySelectorAll("details.report-fold")) {
+      d.dataset.wasOpen = d.open ? "1" : "0";
+      d.open = true;
+    }
+  });
+  window.addEventListener("afterprint", () => {
+    for (const d of document.querySelectorAll("details.report-fold")) {
+      if (d.dataset.wasOpen === "0") d.open = false;
+    }
+  });
   bindPointerTracking();
 }
 
