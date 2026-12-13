@@ -96,6 +96,30 @@ const CASE_03_SAMPLE = lines(
   "별점 5 | 오래 했는데 꾸준히 업데이트해 줘서 고맙습니다.",
 );
 
+// ── case-05 실물 ─────────────────────────────────────────────
+// IT 회사 운영 데이터의 전형: 사내 호스트 이름·사설 IP·캐시 접속 주소가 경보와 로그에 섞여 있다
+// (정규식의 "사내 인프라" 탐지 대상. 미공개 사내 정보의 하한이 된다). 이용자 개인정보는 없다.
+const CASE_05_PROMPT = lines(
+  "너는 서비스 운영 당직 도우미다.",
+  "입력은 모니터링 경보 한 건과 그 시각 전후의 지표·로그 발췌다.",
+  "1. 경보가 가리키는 서비스와 증상을 한 줄로 정리한다.",
+  "2. 함께 움직인 지표(동시 접속자, 결제 실패율, 응답 시간)를 찾는다.",
+  "3. 로그에서 원인 후보를 두 개까지 고른다.",
+  "4. 당직자가 먼저 볼 대시보드와 확인 순서를 제안한다.",
+  "출력 형식: [요약] [관련 지표] [원인 후보] [먼저 볼 것]",
+);
+
+const CASE_05_SAMPLE = lines(
+  "[경보] payment-api p95 응답 2.8초(임계 1.5초) | host api-pay-02.internal",
+  "[지표] 결제 실패율 4.1%(평소 0.6%), 동시 접속자 182,400명",
+  "[로그] upstream timeout 10.12.4.31:8443 (pg-gateway)",
+  "[로그] retry exhausted after 3 attempts, order ORD-20261213-0042",
+  "[경보] world-server CPU 94% 5분 지속 | host world-07.corp",
+  "[지표] 월드 입장 실패 1,240건/5분",
+  "[로그] redis://session-cache.internal:6379 connection refused",
+  "[경보] 푸시 발송 큐 적체 38,000건",
+);
+
 // ── 심사 대상 8건 ────────────────────────────────────────────
 export const CASES = [
   {
@@ -237,6 +261,7 @@ export const CASES = [
   {
     // 미공개 내부 지표를 다룬다. 사람 검토 여부와 채널 자동 게시 여부를 일부러 "미정"으로 남겼다
     // → 두 사실이 "모름"이 되어 확인 필요 항목이 생긴다.
+    // 실물 샘플에 사내 호스트·사설 IP가 있고, 전사 범위로 신청해 정보보안팀·플랫폼팀·재무팀 검토가 붙는다.
     id: "case-05",
     title: "서비스 모니터링 경보 요약",
     team: "서비스운영팀",
@@ -248,6 +273,7 @@ export const CASES = [
       "경보마다 봐야 할 지표와 로그가 달라서 조회 순서가 매번 같지는 않다.",
       "요약을 당직자가 먼저 확인한 뒤 채널에 공유할지, 봇이 바로 당직 채널에 올리게 할지는 아직 정하지 못했다.",
       "요약은 사내 당직자만 보고 이용자에게는 나가지 않으며, 서버 상태만 다루므로 특정 사람에 대한 결정은 하지 않는다.",
+      "다른 서비스의 당직자들도 같이 쓸 수 있게 전사 공용으로 올리고 싶다.",
     ),
     form: {
       monthlyCount: 900,
@@ -261,12 +287,12 @@ export const CASES = [
       declaredPersonalData: false,
       owner: "G",
       backupOwner: "H",
-      desiredScope: "team",
+      desiredScope: "org",
       buildHours: 24,
       maintainHoursPerMonth: 4,
       batchable: false,
     },
-    artifacts: null,
+    artifacts: { prompt: CASE_05_PROMPT, sample: CASE_05_SAMPLE },
   },
   {
     // 미출시 콘텐츠 정보를 다룬다. 대체 담당자를 일부러 비워 두었다.

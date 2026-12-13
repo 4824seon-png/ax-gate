@@ -3,43 +3,43 @@
 export const CACHE = {
   "case-01": {
     "extract": {
-      "summary": "일본 이용자 문의를 번역·분류하고 일본어 답변 초안을 작성해 CS 담당자의 검토 후 발송을 돕는 봇",
+      "summary": "일본 이용자 문의를 번역·분류하고 일본어 답변 초안을 생성해 담당자가 검토 후 발송하는 CS 보조 봇",
       "steps": [
         {
           "name": "문의 입력",
           "detail": "담당자가 일본어 문의 원문을 스크립트에 붙여 넣는다",
           "mode": "human_only",
-          "reason": "사람이 직접 문의 텍스트를 복사·입력하는 단계"
+          "reason": "사람이 직접 문의 텍스트를 복사해 입력하는 행위"
         },
         {
           "name": "한국어 번역",
           "detail": "봇이 일본어 문의를 한국어로 번역한다",
           "mode": "auto",
-          "reason": "정해진 순서대로 봇이 처리하며 다음 단계로 자동 넘어간다"
+          "reason": "정해진 순서대로 처리되며 담당자 확인 전 단계"
         },
         {
           "name": "유형 분류",
           "detail": "봇이 문의를 결제·계정·아이템 등 6개 유형 중 하나로 분류한다",
           "mode": "auto",
-          "reason": "고정된 분류 규칙에 따라 봇이 자동 처리한다"
+          "reason": "정해진 분류 규칙에 따라 자동 처리되는 단계"
         },
         {
-          "name": "초안 작성",
-          "detail": "봇이 유형별 템플릿과 용어집을 적용해 일본어 답변 초안을 생성한다",
+          "name": "답변 초안 작성",
+          "detail": "봇이 유형별 템플릿을 선택해 일본어 경어체 답변 초안을 생성한다",
           "mode": "human_review",
-          "reason": "봇이 초안을 만들지만 담당자 확인 후에야 발송에 쓰인다"
+          "reason": "초안이 이용자에게 전달되므로 담당자 확인 후 발송"
         },
         {
-          "name": "초안 검토",
-          "detail": "담당자가 초안과 확인 필요 사항을 읽고 내용을 수정·확정한다",
+          "name": "초안 검토·수정",
+          "detail": "담당자가 답변 초안과 확인 필요 사항을 검토하고 필요 시 수정한다",
           "mode": "human_only",
-          "reason": "사람이 직접 검토하고 고치는 단계이며 AI가 개입하지 않는다"
+          "reason": "사람이 AI 결과를 읽고 직접 판단·수정하는 단계"
         },
         {
           "name": "답변 발송",
-          "detail": "담당자가 문의 관리 도구에서 직접 답변을 이용자에게 발송한다",
+          "detail": "담당자가 문의 관리 도구에서 직접 답변을 발송한다",
           "mode": "human_only",
-          "reason": "봇이 발송하지 않고 담당자가 시스템에서 직접 수행한다"
+          "reason": "봇이 발송하지 않고 담당자가 시스템에서 직접 수행"
         }
       ],
       "facts": {
@@ -57,42 +57,49 @@ export const CACHE = {
         },
         "customer_facing": {
           "value": "yes",
-          "quote": "答変 초안을 담당자가 확인한 뒤 발송한다.",
+          "quote": "答変初안을 담당자가 확인한 뒤 발송한다",
           "source": "description",
           "verified": false
         },
         "human_review": {
           "value": "yes",
-          "quote": "답변 초안을 담당자가 확인한 뒤 발송한다.",
+          "quote": "답변 초안을 담당자가 확인한 뒤 발송한다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 담당자 확인 후 발송한다고 직접 명시하여 답을 뒷받침함."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "봇은 초안만 만들고 발송은 담당자가 문의 관리 도구에서 직접 하며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇은 초안만 만들고 발송은 담당자가 직접 한다고 명시함."
         },
         "decides_about_people": {
           "value": "no",
-          "quote": "환불이나 계정 제재 같은 결정은 봇이 하지 않는다.",
+          "quote": "환불이나 계정 제재 같은 결정은 봇이 하지 않는다",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "처리 순서는 번역, 유형 분류, 답변 템플릿 선택, 일본어 초안 작성, 용어 확인으로 매번 같다.",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 환불·제재 결정은 봇이 하지 않는다고 직접 말함."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 5208,
-        "outputTokens": 1183,
-        "latencyMs": 8864,
-        "cached": true
+        "inputTokens": 6827,
+        "outputTokens": 1308,
+        "latencyMs": 11186,
+        "cached": true,
+        "verify": {
+          "checked": 3,
+          "rejected": 0,
+          "inputTokens": 1811,
+          "outputTokens": 234,
+          "latencyMs": 2221
+        }
       }
     },
     "registry": {
@@ -104,89 +111,97 @@ export const CACHE = {
             "한국어 번역",
             "유형 분류"
           ],
-          "reason": "양쪽 모두 일본어 이용자 문의를 한국어로 번역하고 문의 유형을 분류하는 단계가 동일하다."
+          "reason": "양쪽 모두 일본어 이용자 문의를 한국어로 번역하고 문의 유형을 분류하는 단계를 수행한다."
         }
       ],
       "recommendation": "merge",
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4142,
+        "inputTokens": 4143,
         "outputTokens": 170,
-        "latencyMs": 2212,
+        "latencyMs": 2291,
         "cached": true
       }
     },
     "documents": {
-      "summary": "판정은 조건부 승격(conditional)입니다. 개인 API 키로 운영 중 개인정보(이메일 1건)가 탐지되어 Tier 3 등급이 부여되었으며, 기업용 계정으로의 전환과 개인정보 가리기 적용이 가장 중요한 선결 조건입니다. 기업용 계정 전환 전까지 사용을 중지하고, 기존 개인 키는 즉시 폐기하여야 합니다.",
-      "pilot": {
-        "goal": "기업용 계정 전환 및 개인정보 가리기 적용 후 팀 범위에서 번역·분류·초안 작성 품질과 보안 요건 충족 여부를 확인합니다.",
-        "scope": "CS운영팀 6명을 대상으로 일본 이용자 문의 답변 초안 작성 업무 전 단계(번역·분류·초안 작성·검토)에 적용하며, 입력 데이터는 개인정보 가리기를 적용한 문의 본문으로 한정합니다.",
-        "weeks": 4,
-        "metrics": [
-          "개인정보 가리기 적용률 (목표: 100%)",
-          "초안 검토 후 수정 없이 발송된 비율",
-          "월 AI 비용 실적 (상한 대비)",
-          "문의 처리 건수 대비 오류 발생 건수"
-        ],
-        "stopConditions": [
-          "개인정보 미가리기 입력이 1건이라도 발생한 경우",
-          "기업용 계정 외 개인 API 키 사용이 확인된 경우",
-          "월 AI 비용이 사전 승인된 상한을 초과한 경우",
-          "보안 감사에서 Tier 3 위반 사항이 추가 발견된 경우"
-        ]
-      },
-      "mergeProposal": "안녕하세요, 현지화팀 N 님. AX 추진팀 심사 담당입니다. 이번에 CS운영팀 A 님이 신청한 '일본어 문의 답변 초안 봇'을 심사하는 과정에서, 귀 팀의 'reg-02 일본어 문의 번역 봇'과 한국어 번역 및 유형 분류 단계가 중복됨을 확인하였습니다. 중복 단계를 현지화팀 봇으로 일원화하고 CS운영팀 봇은 답변 초안 작성 단계에 집중하는 방식의 통합을 제안드리오니, 양 팀 간 협의 후 통합 방안을 AX 추진팀으로 회신해 주시기 바랍니다.",
+      "summary": "CS운영팀의 '일본어 문의 답변 초안 봇' 팀 승격 신청에 대해 조건부 승격 판정을 내렸습니다. 개인 API 키 사용 및 샘플 12행에서 이메일 형식의 개인정보가 탐지되어 Tier 3 등급이 부여되었습니다. 승격을 위해서는 기업용 계정 전환, 대체 담당자 지정, 입력 전 개인정보 가리기 적용, 개인정보 처리위탁·국외이전 해당 여부 확인, 겹치는 단계의 통합 협의, 월 비용 상한과 비용 부담 부서 지정이 필요하며, 기업용 계정 전환 전까지 사용을 중지해야 합니다.",
+      "requests": [
+        {
+          "departmentId": "security",
+          "name": "정보보안팀",
+          "message": "'일본어 문의 답변 초안 봇' 팀 승격 신청(신청 팀: CS운영팀)과 관련하여, 프롬프트·스크립트에 키가 적혀 있고 개인 API 키를 사용하고 있어 정보보안팀의 확인이 필요합니다. 프롬프트 2행에서 키 형식이 탐지되었으므로, 해당 키의 즉시 폐기·재발급 및 사용 기록 확인을 요청드립니다. 아울러 기업용 계정으로의 전환 일정과 전환 완료 전까지의 사용 범위에 대해서도 검토해 주시기 바랍니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        },
+        {
+          "departmentId": "privacy",
+          "name": "개인정보보호 담당(법무팀)",
+          "message": "'일본어 문의 답변 초안 봇' 팀 승격 신청(신청 팀: CS운영팀)과 관련하여, 정규식 검사에서 개인정보가 탐지(샘플 12행에서 이메일 형식 탐지)되었으나 신청서에는 '개인정보 없음'으로 신고되어 있어 개인정보보호 담당(법무팀)의 확인이 필요합니다. 입력 전 개인정보 가리기 적용 여부, 개인정보 처리위탁·국외이전 해당 여부, 그리고 개인 계정·키로 이미 보낸 데이터의 범위와 제공사의 보관·학습 사용 설정 확인을 요청드립니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        },
+        {
+          "departmentId": "cs_policy",
+          "name": "CS정책팀",
+          "message": "'일본어 문의 답변 초안 봇' 팀 승격 신청(신청 팀: CS운영팀)과 관련하여, 본 봇의 산출물인 일본어 답변 초안이 담당자 검토 후 이용자에게 발송되므로 CS정책팀의 확인이 필요합니다. 이용자 대상 문구 기준(확정할 수 없는 약속 금지 등 포함) 적합 여부와, 발송 전 검토 책임자 지정 현황을 확인해 주시기 바랍니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        },
+        {
+          "departmentId": "owner:reg-02",
+          "name": "현지화팀(일본어 문의 번역 봇 소유)",
+          "message": "'일본어 문의 답변 초안 봇' 팀 승격 신청(신청 팀: CS운영팀)과 관련하여, 현지화팀이 소유한 '일본어 문의 번역 봇'과 한국어 번역 및 유형 분류 단계가 겹쳐 현지화팀의 협의가 필요합니다. 두 봇의 겹치는 단계(한국어 번역, 유형 분류)를 통합하거나 공동 운영하는 방안에 대해 검토해 주시기 바라며, 대장 대조 결과 통합(merge) 운영이 권고된 상태입니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        }
+      ],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 3434,
-        "outputTokens": 873,
-        "latencyMs": 8631,
+        "inputTokens": 3944,
+        "outputTokens": 1548,
+        "latencyMs": 9948,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:55:27.796Z"
+    "generatedAt": "2026-12-13T06:41:44.712Z"
   },
   "case-02": {
     "extract": {
-      "summary": "신고된 채팅을 유형·제재 수위로 1차 분류하여 운영자 검토용 초안을 제공하는 봇",
+      "summary": "신고된 채팅을 유형·제재 수위로 1차 분류하여 운영자의 제재 결정을 보조하는 봇",
       "steps": [
         {
           "name": "채팅 입력",
           "detail": "운영자가 신고 화면에서 채팅 본문과 계정 ID를 복사해 봇에 붙여 넣는다",
           "mode": "human_only",
-          "reason": "사람이 직접 자료를 붙여 넣는 행위이므로 human_only"
+          "reason": "사람이 직접 자료를 복사·입력하는 단계"
         },
         {
           "name": "유형 분류",
-          "detail": "욕설·스토킹·광고·사칭 등 5개 유형 중 하나로 AI가 분류한다",
+          "detail": "봇이 욕설·스토킹·광고·사칭 등 5개 유형 중 하나로 자동 분류한다",
           "mode": "human_review",
-          "reason": "AI 분류 결과를 운영자가 확인 후 최종 판단하므로 human_review"
+          "reason": "분류 결과가 운영자의 제재 결정에 사용되므로 사람 확인이 필요"
         },
         {
           "name": "근거 문장 표시",
-          "detail": "판단 근거가 된 채팅 문장을 그대로 추출해 표시한다",
+          "detail": "봇이 판단 근거가 된 채팅 문장을 그대로 출력한다",
           "mode": "human_review",
-          "reason": "AI가 추출한 근거를 운영자가 검토하는 과정의 일부이므로 human_review"
+          "reason": "근거 표시도 분류 결과물의 일부로 운영자가 검토해야 함"
         },
         {
           "name": "제재 수위 제안",
-          "detail": "운영 정책표에 따라 주의~운영자 정밀 검토 중 수위를 제안한다",
+          "detail": "봇이 운영 정책표에 따라 주의~운영자 정밀 검토 중 수위를 제안한다",
           "mode": "human_review",
-          "reason": "제안만 하고 최종 결정은 운영자가 내리므로 human_review"
+          "reason": "제안 수위는 참고용이며 최종 결정은 운영자가 내림"
         },
         {
-          "name": "운영자 최종 결정",
-          "detail": "운영자가 AI 제안을 검토하고 제재 여부와 수위를 최종 결정한다",
+          "name": "최종 제재 결정",
+          "detail": "운영자가 봇의 제안을 보고 제재 여부와 수위를 직접 최종 결정한다",
           "mode": "human_only",
-          "reason": "최종 결정은 사람이 직접 내리는 단계이므로 human_only"
+          "reason": "최종 결정은 사람이 직접 내리는 단계"
         },
         {
-          "name": "제재 직접 적용",
-          "detail": "운영자가 운영 도구에서 직접 제재를 적용한다",
+          "name": "제재 적용",
+          "detail": "운영자가 운영 도구에서 직접 제재를 적용한다. 봇은 운영 도구와 미연결",
           "mode": "human_only",
-          "reason": "봇은 운영 도구에 연결되어 있지 않아 사람이 직접 실행"
+          "reason": "봇이 운영 도구에 연결되지 않아 사람이 직접 실행하는 단계"
         }
       ],
       "facts": {
@@ -200,46 +215,57 @@ export const CACHE = {
           "value": "no",
           "quote": "분류 결과는 운영자만 보는 내부 검토 자료라서 이용자에게는 보이지 않는다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": false,
+          "supportReason": "인용문은 분류 결과의 공개 범위를 말할 뿐, 미공개 사내 정보 취급 여부를 말하지 않는다."
         },
         "customer_facing": {
           "value": "no",
           "quote": "분류 결과는 운영자만 보는 내부 검토 자료라서 이용자에게는 보이지 않는다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 산출물이 이용자에게 보이지 않고 운영자 내부에만 머문다고 직접 말한다."
         },
         "human_review": {
           "value": "yes",
           "quote": "봇은 유형과 제재 수위를 제안만 하고 최종 결정은 운영자가 한다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇은 제안만 하고 최종 결정은 운영자가 한다고 직접 말한다."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "제재 적용은 운영자가 운영 도구에서 직접 하며 봇은 운영 도구에 연결되어 있지 않다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇은 운영 도구에 연결되어 있지 않아 직접 제재를 적용하지 않는다고 명시한다."
         },
         "decides_about_people": {
           "value": "no",
           "quote": "봇은 유형과 제재 수위를 제안만 하고 최종 결정은 운영자가 한다",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "처리 순서는 유형 분류, 근거 문장 표시, 수위 제안으로 매번 같다",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇은 제안만 하고 최종 결정은 운영자가 한다고 직접 말한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 5159,
-        "outputTokens": 1206,
-        "latencyMs": 7728,
-        "cached": true
+        "inputTokens": 7061,
+        "outputTokens": 1626,
+        "latencyMs": 11017,
+        "cached": true,
+        "verify": {
+          "checked": 5,
+          "rejected": 1,
+          "inputTokens": 2094,
+          "outputTokens": 409,
+          "latencyMs": 3274
+        }
       }
     },
     "registry": {
@@ -248,82 +274,72 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4147,
-        "outputTokens": 50,
-        "latencyMs": 1462,
+        "inputTokens": 4170,
+        "outputTokens": 159,
+        "latencyMs": 2686,
         "cached": true
       }
     },
     "documents": {
-      "summary": "신고 채팅 1차 분류 봇은 개인정보(채팅 본문·계정 ID)를 입력으로 다루어 Tier 2 보안 등급이 부여되었으며, 판정은 파일럿 한정입니다. 팀 승격을 위해서는 입력 전 개인정보 가리기 적용, 개인정보 처리위탁·국외이전 해당 여부 확인, 월 비용 상한 및 비용 부담 부서 지정이 필요합니다.",
-      "pilot": {
-        "goal": "모더레이션 담당 4명이 팀 계정으로 봇을 사용하면서 개인정보 가리기 적용 가능성과 분류 품질을 실사용 환경에서 검증합니다.",
-        "scope": "커뮤니티운영팀 모더레이션 담당 4명, 신고 채팅 1차 분류 업무에 한정하며, 채팅 본문 및 계정 ID를 입력 데이터로 다룹니다.",
-        "weeks": 4,
-        "metrics": [
-          "운영자 검토 후 AI 분류 일치율(%)",
-          "월 처리 건수 대비 분류 오류 건수",
-          "개인정보 가리기 적용 준수율(%)",
-          "파일럿 기간 중 월 AI 비용(원)"
-        ],
-        "stopConditions": [
-          "개인정보 미가리기 입력이 반복적으로 발생하는 경우",
-          "AI 분류 결과 오류율이 허용 기준을 초과하는 경우",
-          "개인정보 처리위탁·국외이전 위반 가능성이 확인된 경우",
-          "월 비용 상한이 미확정 상태로 2주 이상 지속되는 경우"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "신고 채팅 1차 분류 봇(커뮤니티운영팀)은 개인정보를 입력으로 다루고 미공개 사내 정보 취급 여부가 확인되지 않아 보안 등급 Tier 2로 분류되었으며, 판정은 \"파일럿 한정\"입니다. 승격을 위해서는 입력 전 개인정보 가리기 적용, 개인정보 처리위탁·국외이전 해당 여부 확인, 월 비용 상한 및 비용 부담 부서 지정이 필요합니다. 월 AI 비용은 13,716원, 월 순절감액은 1,896,284원이며 회수 기간은 0.2개월로 산정되었습니다.",
+      "requests": [
+        {
+          "departmentId": "privacy",
+          "name": "개인정보보호 담당(법무팀)",
+          "message": "신고 채팅 1차 분류 봇(신청 팀: 커뮤니티운영팀) 심사 건과 관련하여, 해당 봇이 신고 화면의 채팅 본문 및 계정 ID 등 개인정보를 입력으로 다루므로 개인정보보호 담당(법무팀)의 검토를 요청드립니다. 운영자가 신고 화면에서 채팅 본문과 계정 ID를 복사하여 봇에 붙여 넣는 구조로, 승격 조건에 따라 입력 전 개인정보 가리기 적용 여부의 확인이 필요합니다. 아울러 Claude 기업용 도구 사용에 따른 개인정보 처리위탁 및 국외이전 해당 여부도 확인하여 주시기 바랍니다. 검토 후 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신하여 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        }
+      ],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 2948,
-        "outputTokens": 602,
-        "latencyMs": 5591,
+        "inputTokens": 3037,
+        "outputTokens": 653,
+        "latencyMs": 5252,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:55:42.582Z"
+    "generatedAt": "2026-12-13T06:42:03.674Z"
   },
   "case-03": {
     "extract": {
-      "summary": "앱·플레이 스토어 공개 리뷰를 주 1회 태깅·요약해 사내 주간 회의 자료로 제공하는 봇",
+      "summary": "앱·플레이 스토어 공개 리뷰를 주 1회 수집해 주제·감정 태그 및 주간 요약을 만들어 사내 회의 자료로 활용하는 봇",
       "steps": [
         {
           "name": "리뷰 수집",
-          "detail": "앱·플레이 스토어 공개 리뷰를 주 1회 내려받고 작성자 닉네임은 제거한다",
+          "detail": "앱·플레이 스토어 공개 리뷰를 주 1회 내려받음(닉네임 제외)",
           "mode": "human_only",
-          "reason": "리뷰 다운로드 및 닉네임 제거는 사람이 직접 수행하는 준비 단계"
+          "reason": "리뷰 다운로드 및 닉네임 제거는 사람이 직접 수행하는 준비 작업"
         },
         {
-          "name": "주제·감정 태깅",
-          "detail": "리뷰 한 건씩 주제 6종·감정 3종으로 태그한다",
+          "name": "주제·감정 태그",
+          "detail": "리뷰 1건씩 주제 6개 중 하나와 긍정/부정/중립 감정을 태그",
           "mode": "auto",
-          "reason": "정해진 분류 체계에 따른 자동 처리로 오류 시 되돌리기 용이"
+          "reason": "정해진 분류 규칙에 따라 봇이 처리하며 결과가 사람 확인 없이 집계로 넘어가도 됨"
         },
         {
           "name": "한 줄 요약 생성",
-          "detail": "각 리뷰의 요지를 한국어 한 문장으로 요약한다",
+          "detail": "각 리뷰의 요지를 한국어 한 문장으로 요약",
           "mode": "auto",
-          "reason": "봇이 초안을 생성하며 이후 사람 검토 단계가 별도 존재"
+          "reason": "주제·감정 태그와 연속되는 봇 처리 단계로 사람 개입 없이 초안 생성"
         },
         {
           "name": "주간 요약 작성",
-          "detail": "태깅·요약된 리뷰를 모아 주간 회의용 요약 자료를 만든다",
+          "detail": "태그·요약된 리뷰 전체를 취합해 주간 회의용 요약문 초안 생성",
           "mode": "human_review",
-          "reason": "담당자가 원문 리뷰와 대조 확인한 뒤에야 자료로 사용됨"
+          "reason": "담당자가 원문 리뷰와 대조 확인 후 사용하므로 사람 검토가 필수"
         },
         {
-          "name": "검토 및 확정",
-          "detail": "담당자가 요약과 원문 리뷰를 대조 확인하고 최종 자료를 확정한다",
+          "name": "담당자 검토",
+          "detail": "담당자가 요약 초안을 원문 리뷰와 대조해 정확성 확인 및 수정",
           "mode": "human_only",
-          "reason": "사람이 직접 검토·승인하는 단계로 AI가 관여하지 않음"
+          "reason": "사람이 직접 확인·수정하는 단계로 AI가 하지 않는 작업"
         },
         {
           "name": "회의 자료 공유",
-          "detail": "확정된 요약 자료를 사내 주간 회의에서 공유한다",
+          "detail": "검토 완료된 요약을 사내 주간 회의 자료로 배포",
           "mode": "human_only",
-          "reason": "발송·공유는 사람이 직접 수행하며 봇이 개입하지 않음"
+          "reason": "최종 공유·게시는 사람이 직접 수행"
         }
       ],
       "facts": {
@@ -331,52 +347,65 @@ export const CACHE = {
           "value": "no",
           "quote": "입력은 누구나 볼 수 있는 공개 리뷰 본문뿐이고 작성자 닉네임은 내려받을 때 빼며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 작성자 닉네임을 제거하고 공개 리뷰 본문만 사용한다고 직접 말한다."
         },
         "unreleased_data": {
           "value": "no",
           "quote": "미공개 사내 자료는 넣지 않는다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 미공개 사내 자료를 넣지 않는다고 직접 말한다."
         },
         "customer_facing": {
           "value": "no",
           "quote": "요약은 사내 주간 회의 자료로만 쓰고 이용자에게는 나가지 않는다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 요약은 사내 회의 자료로만 쓰고 이용자에게 나가지 않는다고 직접 말한다."
         },
         "human_review": {
           "value": "yes",
           "quote": "회의 전에 담당자가 요약을 읽고 원문 리뷰와 맞는지 확인한 뒤 공유한다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 담당자가 요약을 확인한 뒤 공유한다고 직접 말한다."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "봇은 요약 글만 만들 뿐 다른 시스템에 쓰거나 리뷰에 답글을 다는 일은 하지 않고",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇은 요약만 만들 뿐 다른 시스템에 쓰거나 답글을 달지 않는다고 직접 말한다."
         },
         "decides_about_people": {
           "value": "no",
           "quote": "특정 이용자에 대한 판단이나 조치도 하지 않는다",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "처리 순서는 매주 같고 급하지 않아서 주말에 모아 한꺼번에 돌려도 된다",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 특정 이용자에 대한 판단이나 조치를 하지 않는다고 직접 말한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 5271,
-        "outputTokens": 1227,
-        "latencyMs": 8745,
-        "cached": true
+        "inputTokens": 7284,
+        "outputTokens": 1719,
+        "latencyMs": 12049,
+        "cached": true,
+        "verify": {
+          "checked": 6,
+          "rejected": 0,
+          "inputTokens": 2205,
+          "outputTokens": 467,
+          "latencyMs": 3104
+        }
       }
     },
     "registry": {
@@ -385,82 +414,65 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4243,
-        "outputTokens": 50,
-        "latencyMs": 1361,
+        "inputTokens": 4258,
+        "outputTokens": 202,
+        "latencyMs": 2860,
         "cached": true
       }
     },
     "documents": {
-      "summary": "판정은 팀 승격(promote)으로, 공개 리뷰만 처리하고 담당자 검토 후 사내 공유에 그치는 저위험 업무(Tier 1)입니다. 기업용 Claude 계정을 그대로 사용하므로 보안 요건을 충족합니다. 승격 전 월 비용 상한과 비용 부담 부서를 지정해야 합니다.",
-      "pilot": {
-        "goal": "팀 3명이 공유 사용 시 주간 요약의 품질과 비용이 조건 범위 안에서 유지되는지 확인합니다.",
-        "scope": "운영기획팀 3명(소유자 D, 대체 담당자 E 포함)이 앱·플레이 스토어 공개 리뷰를 대상으로 주간 태깅·요약 업무 전 단계를 수행하며, 작성자 닉네임이 제거된 리뷰 본문만 입력 데이터로 사용합니다.",
-        "weeks": 4,
-        "metrics": [
-          "주간 요약 정확도: 담당자 검토 시 원문 불일치 건수",
-          "월 AI 비용(목표: 4,975원 수준 유지)",
-          "팀원별 주간 처리 건수 및 완료율",
-          "요약 자료 회의 활용률(회의 횟수 대비 자료 제출 횟수)"
-        ],
-        "stopConditions": [
-          "월 AI 비용이 사전 지정 상한을 초과할 경우",
-          "원문 불일치율이 10%를 넘는 주가 2회 이상 발생할 경우",
-          "미공개 사내 자료가 봇 입력에 포함되는 사례가 확인될 경우",
-          "기업용 계정 외 계정으로 봇이 실행되는 사례가 확인될 경우"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "스토어 리뷰 VOC 주간 요약 건은 보안 등급 Tier 1로 팀 승격(promote) 판정을 받았습니다. 입력이 공개 리뷰 본문에 한정되고 등급을 올리는 위험 요소가 없으며, 승인 도구인 Claude 기업용을 기업용 계정으로 사용합니다. 승격 조건으로 월 비용 상한 및 비용 부담 부서 지정이 필요합니다.",
+      "requests": [],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 3036,
-        "outputTokens": 632,
-        "latencyMs": 6521,
+        "inputTokens": 2977,
+        "outputTokens": 209,
+        "latencyMs": 2455,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:55:59.213Z"
+    "generatedAt": "2026-12-13T06:42:21.045Z"
   },
   "case-04": {
     "extract": {
-      "summary": "한국어 공지 원문과 번역문을 대조해 오역·누락·용어 불일치를 찾아 검수 의견을 제공하는 봇",
+      "summary": "한국어 공지 원문과 번역문을 대조해 오역·누락·용어 불일치를 찾아 검수 의견을 내는 봇",
       "steps": [
         {
           "name": "원문·번역 입력",
           "detail": "공지 담당자가 한국어 원문과 번역문을 봇에 붙여 넣는다",
           "mode": "human_only",
-          "reason": "자료를 봇에 입력하는 행위는 사람이 직접 수행하는 단계"
+          "reason": "자료를 봇에 입력하는 행위로 사람이 직접 수행한다"
         },
         {
           "name": "번역 대조",
-          "detail": "봇이 한국어 원문과 일본어·영어 번역문을 비교해 오역·누락을 탐지한다",
+          "detail": "봇이 원문과 번역문을 비교해 오역·누락 후보를 추출한다",
           "mode": "human_review",
-          "reason": "봇이 초안(검수 의견)을 생성하며, 사람이 확인 후 사용하는 단계"
+          "reason": "봇이 초안(검수 의견)을 생성하며, 이후 사람이 확인한다"
         },
         {
           "name": "용어집 확인",
-          "detail": "봇이 번역문의 서비스 용어를 용어집 표기와 대조해 불일치를 찾는다",
+          "detail": "봇이 번역문의 서비스 용어가 용어집 표기와 일치하는지 점검한다",
           "mode": "human_review",
-          "reason": "봇이 검수 의견 초안을 생성하며, 사람 확인 전에 쓰이지 않는 단계"
+          "reason": "봇이 의견을 생성하며, 사람 검토 전에는 반영되지 않는다"
         },
         {
           "name": "검수 의견 정리",
-          "detail": "봇이 대조·용어 확인 결과를 취합해 최종 검수 의견서를 작성한다",
+          "detail": "봇이 대조·용어 확인 결과를 종합해 검수 의견서를 작성한다",
           "mode": "human_review",
-          "reason": "봇이 의견서를 생성하고 담당자가 읽은 뒤 번역문을 직접 수정함"
+          "reason": "최종 산출물을 봇이 생성하고 담당자가 검토 후 활용한다"
         },
         {
           "name": "번역문 수정",
-          "detail": "공지 담당자가 검수 의견을 보고 번역문을 직접 고친다",
+          "detail": "공지 담당자가 검수 의견을 읽고 번역문을 직접 수정한다",
           "mode": "human_only",
-          "reason": "최종 수정은 사람이 직접 수행하며 봇이 개입하지 않음"
+          "reason": "사람이 AI 결과를 보고 직접 고치는 단계다"
         },
         {
           "name": "공지 게시",
-          "detail": "담당자가 수정된 번역문을 서비스에 직접 게시한다",
+          "detail": "담당자가 최종 번역문을 직접 플랫폼에 게시한다",
           "mode": "human_only",
-          "reason": "봇이 시스템에 쓰거나 게시하지 않으며 사람이 최종 발행"
+          "reason": "봇이 시스템에 쓰지 않으며 사람이 직접 발행한다"
         }
       ],
       "facts": {
@@ -468,7 +480,9 @@ export const CACHE = {
           "value": "no",
           "quote": "이용자 개인정보는 없다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 이용자 개인정보가 없다고 직접 말하므로 답(no)을 뒷받침한다."
         },
         "unreleased_data": {
           "value": "yes",
@@ -480,40 +494,49 @@ export const CACHE = {
           "value": "no",
           "quote": "검수 의견은 사내에서만 보고 이용자에게는 나가지 않으며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 검수 의견은 사내에서만 보고 이용자에게 나가지 않는다고 직접 말한다."
         },
         "human_review": {
           "value": "yes",
           "quote": "검수 의견은 공지 담당자가 읽고 번역문을 직접 고치며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 담당자가 읽고 번역문을 직접 고친다고 하여 사람의 검토를 직접 말한다."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "봇이 공지를 게시하거나 다른 시스템을 고치지는 않는다",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇이 공지 게시나 시스템 수정을 하지 않는다고 직접 말한다."
         },
         "decides_about_people": {
           "value": "no",
           "quote": "특정 사람에 대한 결정도 하지 않는다",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "처리 순서는 번역 대조, 용어집 확인, 의견 정리로 매번 같다",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 특정 사람에 대한 결정도 하지 않는다고 직접 말한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4470,
-        "outputTokens": 1232,
-        "latencyMs": 7892,
-        "cached": true
+        "inputTokens": 6307,
+        "outputTokens": 1502,
+        "latencyMs": 10447,
+        "cached": true,
+        "verify": {
+          "checked": 5,
+          "rejected": 0,
+          "inputTokens": 2029,
+          "outputTokens": 386,
+          "latencyMs": 3110
+        }
       }
     },
     "registry": {
@@ -526,85 +549,77 @@ export const CACHE = {
             "용어집 확인",
             "검수 의견 정리"
           ],
-          "reason": "번역 대조, 용어집 확인, 검수 의견 정리 모두 한국어 원문과 번역문을 대상으로 동일한 작업을 수행한다."
+          "reason": "번역 대조·용어집 확인·검수 의견 정리 세 단계가 한국어 원문과 번역문을 입력받아 오역·누락·용어 불일치를 찾아 의견을 내는 동일한 작업이다."
         }
       ],
       "recommendation": "reuse",
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4160,
-        "outputTokens": 188,
-        "latencyMs": 2193,
+        "inputTokens": 4146,
+        "outputTokens": 210,
+        "latencyMs": 2616,
         "cached": true
       }
     },
     "documents": {
-      "summary": "판정은 \"기존 봇으로 통합 (merge)\"입니다. 현지화팀의 번역 검수 봇(reg-01)이 번역 대조·용어집 확인·검수 의견 정리 단계에서 동일한 작업을 수행하는 중복 봇으로 확인되었습니다. 승격을 위해서는 월 비용 상한과 비용 부담 부서를 지정해야 합니다.",
-      "pilot": {
-        "goal": "현지화팀 번역 검수 봇을 서비스운영팀 공지 검수 업무에 적용했을 때 오역·누락·용어 불일치 탐지 품질이 기존 수동 검수 수준을 충족하는지 확인합니다.",
-        "scope": "서비스운영팀 공지 담당자 3명을 대상으로, 월 40건 중 파일럿 기간 내 발생하는 한국어·일본어·영어 공지 검수 업무에 현지화팀 번역 검수 봇을 적용합니다. 미공개 공지 원문(Tier 2)을 다루며 이용자 개인정보는 포함하지 않습니다.",
-        "weeks": 4,
-        "metrics": [
-          "검수 의견 내 오역·누락 탐지 정확도 (담당자 수동 확인 대비 일치율)",
-          "용어집 불일치 탐지율 (건수 기준)",
-          "건당 검수 소요 시간 (봇 도입 전후 비교)",
-          "월 AI 비용 (상한 준수 여부)"
-        ],
-        "stopConditions": [
-          "미공개 공지 내용이 허가되지 않은 채널로 유출되는 경우",
-          "오역·누락 탐지 정확도가 수동 검수 대비 70% 미만으로 떨어지는 경우",
-          "월 AI 비용이 사전 합의된 상한을 초과하는 경우",
-          "현지화팀 봇 운영에 서비스운영팀 업무 추가로 인한 장애가 발생하는 경우"
-        ]
-      },
-      "mergeProposal": "안녕하세요, 현지화팀 K님. AX 추진팀 심사 담당입니다. 서비스운영팀(소유자: F)에서 신청한 다국어 공지 검수 봇을 심사한 결과, 번역 대조·용어집 확인·검수 의견 정리 단계가 귀 팀의 번역 검수 봇(reg-01)과 중복되는 것으로 확인되었습니다. 번역 검수 봇 설명에 타 팀도 요청 시 함께 사용할 수 있다고 명시되어 있어, 서비스운영팀이 기존 봇을 공동 활용하는 방식으로 통합하는 것을 제안드립니다. 비용 부담 부서 및 월 비용 상한 협의를 포함하여 통합 가능 여부를 검토해 주시면 감사하겠습니다.",
+      "summary": "판정은 '기존 봇으로 통합 (merge)'으로, 현지화팀 소유의 번역 검수 봇(reg-01)과 번역 대조·용어집 확인·검수 의견 정리 세 단계가 중복되기 때문입니다. 미공개 사내 정보를 다루어 보안 등급은 Tier 2로 분류됩니다. 승격 조건으로 월 비용 상한과 비용 부담 부서 지정이 필요합니다.",
+      "requests": [
+        {
+          "departmentId": "owner:reg-01",
+          "name": "현지화팀(번역 검수 봇 소유)",
+          "message": "다국어 공지 검수 건(신청 팀: 서비스운영팀)과 관련하여, 현지화팀 소유의 번역 검수 봇(reg-01)이 동일한 기능(번역 대조·용어집 확인·검수 의견 정리)을 수행하고 있어 통합 또는 공동 운영 검토를 요청드립니다. 서비스운영팀이 기존 번역 검수 봇을 공동으로 사용할 수 있는지, 그리고 공동 운영 시 월 비용 상한 및 비용 부담 부서 지정 방안을 함께 검토해 주시기 바랍니다. 기존 봇 설명에 '다른 팀도 현지화팀에 요청하면 같이 쓸 수 있다'고 기재되어 있으나, 실제 공동 운영 조건과 절차를 공식 확인해 주시기 바랍니다. AX 추진팀 심사 담당으로부터 승인, 조건부 승인(조건 포함), 또는 반려(이유 포함) 회신을 부탁드립니다.",
+          "drafted": "ai"
+        }
+      ],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 3275,
-        "outputTokens": 990,
-        "latencyMs": 8960,
+        "inputTokens": 3340,
+        "outputTokens": 592,
+        "latencyMs": 5383,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:56:18.261Z"
+    "generatedAt": "2026-12-13T06:42:39.496Z"
   },
   "case-05": {
     "extract": {
-      "summary": "모니터링 경보 수신 시 관련 내부 지표·로그를 자동 수집·요약해 당직자에게 제공하는 봇",
+      "summary": "모니터링 경보 수신 시 관련 지표·로그를 자동 요약해 당직자의 원인 파악을 지원하는 봇",
       "steps": [
         {
           "name": "경보 수신",
-          "detail": "모니터링 시스템에서 경보가 발생하면 봇이 트리거됨",
-          "mode": "auto",
-          "reason": "경보 감지는 자동화되며 사람 개입 없이 다음 단계로 넘어감"
-        },
-        {
-          "name": "지표·로그 수집",
-          "detail": "경보 유형에 따라 관련 내부 지표와 오류 로그를 조회·수집",
-          "mode": "auto",
-          "reason": "경보 종류별로 조회 대상이 달라지지만 봇이 자동 처리하는 단계"
+          "detail": "모니터링 시스템에서 경보 1건이 발생하면 당직자가 관련 지표·로그를 수집",
+          "mode": "human_only",
+          "reason": "지표·로그 수집 및 봇 입력은 당직자가 직접 수행"
         },
         {
           "name": "요약 생성",
-          "detail": "수집된 지표와 로그를 바탕으로 원인 추정 요약문 초안 작성",
+          "detail": "봇이 경보·지표·로그를 받아 증상·원인 후보·확인 순서를 초안으로 생성",
           "mode": "human_review",
-          "reason": "AI가 초안을 만들고, 채널 공유 전 당직자 확인 여부가 미정으로 검토 가능성 있음"
+          "reason": "AI가 초안을 만들지만 채널 공유 전 사람이 확인하는 흐름이 검토 중"
         },
         {
-          "name": "당직자 확인·공유",
-          "detail": "당직자가 요약을 검토하고 당직 채널에 공유할지 결정",
+          "name": "당직자 검토",
+          "detail": "당직자가 요약 초안을 읽고 내용을 확인·수정",
           "mode": "human_only",
-          "reason": "최종 공유 여부 결정 및 발송은 사람이 직접 수행"
+          "reason": "AI 산출물을 사람이 검토하는 단계로 AI가 하는 일 없음"
+        },
+        {
+          "name": "채널 공유",
+          "detail": "검토된 요약을 당직 채널에 올릴지 여부 및 방법 결정·공유",
+          "mode": "human_only",
+          "reason": "공유 여부·방식이 미결정이며 최종 발송은 사람 또는 봇 중 확정 전"
         }
       ],
       "facts": {
         "personal_data": {
           "value": "no",
-          "quote": "이용자 개인정보는 넣지 않는다",
+          "quote": "이용자 개인정보는 넣지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 이용자 개인정보를 입력으로 넣지 않는다고 직접 명시한다."
         },
         "unreleased_data": {
           "value": "yes",
@@ -616,40 +631,45 @@ export const CACHE = {
           "value": "no",
           "quote": "요약은 사내 당직자만 보고 이용자에게는 나가지 않으며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 요약이 사내 당직자만 보고 이용자에게 나가지 않는다고 직접 명시한다."
         },
         "human_review": {
           "value": "unknown",
-          "quote": "요약을 당직자가 먼저 확인한 뒤 채널에 공유할지, 봇이 바로 당직 채널에 올리게 할지는 아직 정하지 못했다",
+          "quote": "요약을 당직자가 먼저 확인한 뒤 채널에 공유할지, 봇이 바로 당직 채널에 올리게 할지는 아직 정하지 못했다.",
           "source": "description",
           "verified": true
         },
         "writes_to_systems": {
           "value": "unknown",
-          "quote": "요약을 당직자가 먼저 확인한 뒤 채널에 공유할지, 봇이 바로 당직 채널에 올리게 할지는 아직 정하지 못했다",
+          "quote": "요약을 당직자가 먼저 확인한 뒤 채널에 공유할지, 봇이 바로 당직 채널에 올리게 할지는 아직 정하지 못했다.",
           "source": "description",
           "verified": true
         },
         "decides_about_people": {
           "value": "no",
-          "quote": "서버 상태만 다루므로 특정 사람에 대한 결정은 하지 않는다",
+          "quote": "서버 상태만 다루므로 특정 사람에 대한 결정은 하지 않는다.",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "no",
-          "quote": "경보마다 봐야 할 지표와 로그가 달라서 조회 순서가 매번 같지는 않다",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 서버 상태만 다루므로 특정 사람에 대한 결정이 없다고 직접 명시한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4488,
-        "outputTokens": 1037,
-        "latencyMs": 7147,
-        "cached": true
+        "inputTokens": 6560,
+        "outputTokens": 1219,
+        "latencyMs": 9511,
+        "cached": true,
+        "verify": {
+          "checked": 3,
+          "rejected": 0,
+          "inputTokens": 1799,
+          "outputTokens": 247,
+          "latencyMs": 2203
+        }
       }
     },
     "registry": {
@@ -658,78 +678,82 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4072,
-        "outputTokens": 193,
-        "latencyMs": 2650,
+        "inputTokens": 4125,
+        "outputTokens": 189,
+        "latencyMs": 2589,
         "cached": true
       }
     },
     "documents": {
-      "summary": "서비스운영팀의 모니터링 경보 요약 봇 신청은 조건부 승격으로 판정되었습니다. 미공개 내부 지표·오류 로그를 다루며 자동 공유 여부가 미확정인 점이 Tier 3 등급 사유가 되었습니다. 월 비용 상한과 비용 부담 부서를 지정하는 것이 가장 중요한 승격 조건입니다.",
-      "pilot": {
-        "goal": "당직자 검토 후 채널 공유 방식으로 운영 시 경보 처리 시간 단축 효과와 요약 품질을 확인합니다.",
-        "scope": "서비스운영팀 당직자 8명을 대상으로, 모니터링 경보 수신·지표 수집·요약 생성·당직자 확인 단계에 한정하여 미공개 내부 지표와 오류 로그를 다룹니다.",
-        "weeks": 4,
-        "metrics": [
-          "경보 1건당 평균 처리 소요 시간(분)",
-          "당직자가 요약 수정 없이 채널 공유한 비율(%)",
-          "월 AI 비용(원)",
-          "요약 생성 오류 또는 누락 발생 건수"
-        ],
-        "stopConditions": [
-          "미공개 내부 지표가 외부 채널로 유출되는 사고 발생 시",
-          "월 AI 비용이 사전 지정 상한을 초과하는 경우",
-          "당직자 검토 없이 채널에 자동 공유되는 동작이 확인된 경우",
-          "요약 오류로 당직자가 잘못된 판단을 내린 사례가 2건 이상 발생 시"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "서비스운영팀의 '서비스 모니터링 경보 요약' 봇은 조건부 승격 판정을 받았습니다. 샘플 1·3·5·7행에서 사내 인프라 정보 형식이 탐지되었고, 자동 실행 범위 및 사람 검토 여부가 확인되지 않아 Tier 3 보안 등급이 적용되었습니다. 승격을 위해서는 인프라 정보 마스킹, 월 비용 상한·부담 부서 지정, 사용 기록 보관 및 월 1회 품질 점검, 전사 배포 전 정보보안팀 정식 승인 등의 조건을 충족해야 합니다.",
+      "requests": [
+        {
+          "departmentId": "security",
+          "name": "정보보안팀",
+          "message": "'서비스 모니터링 경보 요약' 건(신청 팀: 서비스운영팀)과 관련하여, 입력에 사내 인프라 정보가 포함되어 있고 자동 실행 범위 및 사람 개입 여부가 불명확하며 전사 배포를 신청하였기에 정보보안팀의 확인을 요청드립니다. 샘플 1·3·5·7행에서 사내 인프라 정보 형식이 탐지되었으므로, 해당 정보가 외부 모델로 전송되지 않도록 차단하는 방법을 확인해 주시기 바랍니다. 또한 자동 실행 범위와 사람 승인 지점(당직자 검토 단계 포함)을 검토해 주시기 바랍니다. 전사 배포에 필요한 정식 승인(접근 권한 범위, 사용 기록 보관 기간 포함)도 함께 검토 부탁드립니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        },
+        {
+          "departmentId": "platform",
+          "name": "플랫폼·인프라팀",
+          "message": "'서비스 모니터링 경보 요약' 건(신청 팀: 서비스운영팀)과 관련하여, 봇이 다른 시스템에 쓰기 작업을 수행하는지 확인되지 않아 플랫폼·인프라팀의 확인을 요청드립니다. 연동 계정에 쓰기 권한이 부여되어 있을 경우, 실제 필요한 범위로 권한을 제한해 주시기 바랍니다. 또한 봇이 잘못 실행되었을 때 원상 복구할 수 있는 방법을 확인하고 절차를 마련해 주시기 바랍니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        },
+        {
+          "departmentId": "finance",
+          "name": "재무팀",
+          "message": "'서비스 모니터링 경보 요약' 건(신청 팀: 서비스운영팀)과 관련하여, 전사 범위 배포로 비용 부담 부서를 지정해야 하므로 재무팀의 확인을 요청드립니다. 해당 봇의 월 AI 비용은 9,904원이며, 승격 조건에 따라 월 비용 상한을 설정해야 합니다. 비용을 부담할 부서와 해당 예산 항목을 지정해 주시기 바랍니다. 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 중 하나로 회신해 주시면 감사하겠습니다. — AX 추진팀 심사 담당",
+          "drafted": "ai"
+        }
+      ],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 2895,
-        "outputTokens": 586,
-        "latencyMs": 5712,
+        "inputTokens": 3504,
+        "outputTokens": 1275,
+        "latencyMs": 8961,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:56:33.774Z"
+    "generatedAt": "2026-12-13T06:43:00.567Z"
   },
   "case-06": {
     "extract": {
-      "summary": "신규 아이템 출시 전 이름·설명문·가격·카테고리·일본어 표기 등 등록 규칙 위반 후보를 봇이 먼저 추출해 담당자가 검토하는 QA 보조 자동화",
+      "summary": "신규 아이템 출시 전 이름·설명문·가격·카테고리·일본어 표기의 규칙 위반 후보를 AI가 먼저 추출해 담당자 검수를 보조한다.",
       "steps": [
         {
           "name": "데이터 시트 입력",
-          "detail": "담당자가 미출시 아이템 데이터 시트를 봇에 붙여 넣거나 업로드한다",
+          "detail": "담당자가 미출시 아이템 데이터 시트를 봇에 붙여 넣거나 업로드한다.",
           "mode": "human_only",
-          "reason": "자료를 봇에 넣는 행위는 사람이 직접 수행하는 단계"
+          "reason": "사람이 직접 자료를 봇에 입력하는 단계이므로 human_only."
         },
         {
           "name": "규칙 위반 후보 추출",
-          "detail": "봇이 체크리스트 순서대로 이름·설명문·가격·카테고리·일본어 표기를 검사해 위반 후보 목록을 생성한다",
+          "detail": "봇이 체크리스트 기준으로 이름·설명문·가격·카테고리·일본어 표기 오류 후보를 찾아 목록을 생성한다.",
           "mode": "human_review",
-          "reason": "봇이 초안(후보 목록)을 만들고 담당자가 확인 후 사용하는 단계"
+          "reason": "AI가 초안(오류 후보 목록)을 만들고 담당자가 반드시 확인한 뒤 사용하므로 human_review."
         },
         {
-          "name": "목록 검토 및 확정",
-          "detail": "QA 담당자가 봇이 만든 오류 후보 목록을 직접 확인하고 실제 오류 여부를 판단한다",
+          "name": "오류 목록 검토",
+          "detail": "QA 담당자가 봇이 만든 오류 후보 목록을 읽고 실제 오류 여부를 판단한다.",
           "mode": "human_only",
-          "reason": "봇의 결과를 사람이 읽고 판단하는 단계로 AI가 하지 않는 일"
+          "reason": "사람이 AI 결과를 읽고 판단하는 단계이므로 human_only."
         },
         {
           "name": "아이템 데이터 수정",
-          "detail": "담당자가 아이템 관리 도구에서 직접 오류 항목을 수정한다",
+          "detail": "담당자가 아이템 관리 도구에서 직접 오류를 수정한다.",
           "mode": "human_only",
-          "reason": "시스템에 반영하는 행동을 사람이 직접 수행하는 단계"
+          "reason": "봇이 아닌 사람이 직접 시스템을 수정하므로 human_only."
         }
       ],
       "facts": {
         "personal_data": {
           "value": "no",
-          "quote": "이용자 개인정보는 들어가지 않는다",
+          "quote": "이용자 개인정보는 들어가지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 이용자 개인정보가 입력에 포함되지 않는다고 직접 말한다."
         },
         "unreleased_data": {
           "value": "yes",
@@ -741,40 +765,49 @@ export const CACHE = {
           "value": "no",
           "quote": "목록은 QA 담당자만 보고 이용자에게는 나가지 않으며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 목록이 QA 담당자만 보고 이용자에게 나가지 않는다고 직접 말한다."
         },
         "human_review": {
           "value": "yes",
-          "quote": "담당자가 목록을 확인한 뒤 아이템 관리 도구에서 직접 고친다",
+          "quote": "담당자가 목록을 확인한 뒤 아이템 관리 도구에서 직접 고친다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "담당자가 목록을 확인한 뒤 직접 수정한다고 명시해 사람 검토를 뒷받침한다."
         },
         "writes_to_systems": {
           "value": "no",
-          "quote": "봇은 오류 후보 목록만 만들고, 담당자가 목록을 확인한 뒤 아이템 관리 도구에서 직접 고친다",
+          "quote": "봇은 오류 후보 목록만 만들고, 담당자가 목록을 확인한 뒤 아이템 관리 도구에서 직접 고친다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "봇은 목록만 생성하고 담당자가 직접 수정한다고 명시해 봇의 직접 쓰기가 없음을 뒷받침한다."
         },
         "decides_about_people": {
           "value": "no",
-          "quote": "아이템 데이터만 다루므로 특정 사람에 대한 결정은 하지 않는다",
+          "quote": "아이템 데이터만 다루므로 특정 사람에 대한 결정은 하지 않는다.",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "확인 항목과 순서는 체크리스트로 정해져 있어 매번 같고",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 아이템 데이터만 다루므로 특정 사람에 대한 결정이 없다고 직접 말한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4525,
-        "outputTokens": 1133,
-        "latencyMs": 7278,
-        "cached": true
+        "inputTokens": 6414,
+        "outputTokens": 1459,
+        "latencyMs": 10488,
+        "cached": true,
+        "verify": {
+          "checked": 5,
+          "rejected": 0,
+          "inputTokens": 2081,
+          "outputTokens": 407,
+          "latencyMs": 3864
+        }
       }
     },
     "registry": {
@@ -783,76 +816,59 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4203,
-        "outputTokens": 314,
-        "latencyMs": 3316,
+        "inputTokens": 4187,
+        "outputTokens": 323,
+        "latencyMs": 3462,
         "cached": true
       }
     },
     "documents": {
-      "summary": "신규 아이템 데이터 검수 봇은 조건부 승격 판정을 받았습니다. 미공개 아이템 데이터를 다루는 Tier 2 보안 등급 업무로, 담당자가 최종 판단·수정을 직접 수행하는 보조 자동화로 위험도는 낮습니다. 대체 담당자 지정 및 월 비용 상한과 비용 부담 부서 지정이 승격 조건입니다.",
-      "pilot": {
-        "goal": "체크리스트 기반 규칙 위반 후보 추출 정확도와 담당자 검토 효율성을 실운영 조건에서 확인합니다.",
-        "scope": "콘텐츠운영팀 QA 담당자 4명을 대상으로, 미출시 아이템 데이터 시트의 이름·설명문·가격·카테고리·일본어 표기 항목에 한해 파일럿을 진행합니다.",
-        "weeks": 4,
-        "metrics": [
-          "봇 위반 후보 목록의 정탐률(실제 오류 중 봇이 적발한 비율)",
-          "오탐률(봇이 오류로 표시했으나 실제 정상인 비율)",
-          "담당자 1인당 월 평균 검수 소요 시간",
-          "월 AI 비용 실측값(상한 준수 여부)"
-        ],
-        "stopConditions": [
-          "오탐률이 30%를 초과하여 담당자 검토 부담이 증가하는 경우",
-          "미공개 아이템 데이터가 외부로 유출되거나 접근 권한 외 인원에게 노출되는 경우",
-          "월 AI 비용이 사전 지정한 상한을 초과하는 경우",
-          "대체 담당자 미지정 상태가 파일럿 종료 시까지 해소되지 않는 경우"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "신규 아이템 데이터 검수(콘텐츠 QA) 건은 미공개 사내 정보(미출시 아이템 데이터)를 다루는 Tier 2 등급으로 판정은 조건부 승격입니다. 핵심 이유는 미출시 아이템 데이터 시트가 미공개 사내 정보에 해당하기 때문이며, 월 순절감액 2,901,610원·월 AI 비용 8,390원·회수 기간 0.2개월로 경제성은 양호합니다. 승격 조건은 대체 담당자 지정 및 월 비용 상한과 비용 부담 부서 지정이며, 대장 신규 등록(new)이 필요합니다.",
+      "requests": [],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 2966,
-        "outputTokens": 642,
-        "latencyMs": 6279,
+        "inputTokens": 2876,
+        "outputTokens": 288,
+        "latencyMs": 2819,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:56:50.651Z"
+    "generatedAt": "2026-12-13T06:43:17.341Z"
   },
   "case-07": {
     "extract": {
-      "summary": "주 1회 경쟁 아바타 서비스의 공지·스토어 업데이트를 조사해 운영 회의용 한 장 요약본을 자동 작성하는 봇",
+      "summary": "주 1회 경쟁 아바타 서비스의 공지·스토어 업데이트를 수집·정리해 운영 회의용 요약본을 만드는 업무 자동화",
       "steps": [
         {
-          "name": "대상 서비스 확인",
-          "detail": "조사할 경쟁 서비스 서너 곳의 목록을 담당자가 봇에 입력",
+          "name": "조사 대상 확인",
+          "detail": "담당자가 조사할 경쟁 서비스 목록과 확인할 페이지를 지정한다",
           "mode": "human_only",
-          "reason": "담당자가 직접 조사 대상을 지정하는 단계로 AI가 하지 않는다"
+          "reason": "조사 범위 설정은 사람이 직접 판단하는 단계다"
         },
         {
           "name": "공개 페이지 수집",
-          "detail": "서비스별 공지 및 스토어 업데이트 페이지를 자동으로 탐색·수집",
+          "detail": "봇이 각 경쟁 서비스의 공지·스토어 업데이트 페이지를 탐색·수집한다",
           "mode": "auto",
-          "reason": "공개 웹 페이지 접근이며 개인정보·미공개 자료 없이 규칙적 수집"
+          "reason": "공개 웹 페이지 수집은 규칙적 처리이며 오류 시 재수집 가능하다"
         },
         {
           "name": "요약본 초안 작성",
-          "detail": "수집한 내용을 바탕으로 회의용 한 장 요약본 초안 생성",
+          "detail": "봇이 수집 내용을 한 장 분량의 운영 회의용 요약본으로 정리한다",
           "mode": "human_review",
-          "reason": "담당자가 원문 링크와 대조·확인 후 사용하므로 사람 검토 필요"
+          "reason": "봇이 초안을 만들고 담당자가 원문 링크와 대조해 확인한 뒤 사용한다"
         },
         {
           "name": "담당자 검토·수정",
-          "detail": "담당자가 원문 링크와 대조해 초안을 확인하고 필요 시 수정",
+          "detail": "담당자가 원문 링크와 대조하여 요약본을 확인하고 필요 시 수정한다",
           "mode": "human_only",
-          "reason": "사람이 직접 검토하고 고치는 단계로 AI가 관여하지 않는다"
+          "reason": "사람이 결과물을 직접 검토하고 고치는 단계다"
         },
         {
-          "name": "사내 회의 활용",
-          "detail": "완성된 요약본을 운영 회의에서 내부 참고 자료로 사용",
+          "name": "회의 자료 활용",
+          "detail": "완성된 요약본을 사내 운영 회의에서 참고 자료로 사용한다",
           "mode": "human_only",
-          "reason": "사람이 직접 활용하는 최종 단계이며 이용자에게 나가지 않는다"
+          "reason": "회의 활용은 사람이 직접 수행하며 봇이 개입하지 않는다"
         }
       ],
       "facts": {
@@ -860,52 +876,65 @@ export const CACHE = {
           "value": "no",
           "quote": "입력은 누구나 볼 수 있는 공개 웹 페이지뿐이고 사내 미공개 자료나 이용자 개인정보는 넣지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 이용자 개인정보를 입력으로 넣지 않는다고 직접 명시한다."
         },
         "unreleased_data": {
           "value": "no",
           "quote": "입력은 누구나 볼 수 있는 공개 웹 페이지뿐이고 사내 미공개 자료나 이용자 개인정보는 넣지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 사내 미공개 자료를 넣지 않는다고 직접 명시한다."
         },
         "customer_facing": {
           "value": "no",
           "quote": "정리본은 담당자가 원문 링크와 대조해 확인한 뒤 사내 회의에서만 쓰고 이용자에게는 나가지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 산출물이 사내 회의에서만 쓰이고 이용자에게 나가지 않는다고 직접 말한다."
         },
         "human_review": {
           "value": "yes",
           "quote": "정리본은 담당자가 원문 링크와 대조해 확인한 뒤 사내 회의에서만 쓰고 이용자에게는 나가지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문에서 담당자가 원문과 대조 확인한다고 직접 명시한다."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "봇이 다른 시스템에 쓰거나 발송하는 일은 없고 특정 사람에 대한 결정도 하지 않는다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 봇이 다른 시스템에 쓰거나 발송하는 일이 없다고 직접 말한다."
         },
         "decides_about_people": {
           "value": "no",
           "quote": "봇이 다른 시스템에 쓰거나 발송하는 일은 없고 특정 사람에 대한 결정도 하지 않는다.",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "no",
-          "quote": "서비스마다 공지 위치와 형식이 달라서 어디를 몇 번 찾아봐야 하는지는 매번 다르다.",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 특정 사람에 대한 결정도 하지 않는다고 직접 명시한다."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4484,
-        "outputTokens": 1310,
-        "latencyMs": 7750,
-        "cached": true
+        "inputTokens": 6603,
+        "outputTokens": 1673,
+        "latencyMs": 10922,
+        "cached": true,
+        "verify": {
+          "checked": 6,
+          "rejected": 0,
+          "inputTokens": 2311,
+          "outputTokens": 441,
+          "latencyMs": 3250
+        }
       }
     },
     "registry": {
@@ -914,70 +943,53 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4144,
+        "inputTokens": 4159,
         "outputTokens": 50,
-        "latencyMs": 1270,
+        "latencyMs": 1364,
         "cached": true
       }
     },
     "documents": {
-      "summary": "판정은 반려입니다. 월 순절감액이 –10,242원으로 비용 대비 효익이 확인되지 않으며, 월 비용 상한 및 비용 부담 부서가 지정되지 않아 승격 조건을 충족하지 못하였습니다. 재신청 시에는 월 비용 상한과 비용 부담 부서를 명시하여 제출하여야 합니다.",
-      "pilot": {
-        "goal": "재신청 전 월 비용 상한 및 비용 부담 부서 지정 후 봇의 요약 정확도와 실제 비용이 허용 범위 내에 있는지 확인합니다.",
-        "scope": "운영기획팀 담당자 1명, 주 1회 경쟁 아바타 서비스 공지·스토어 업데이트 조사 업무, 공개 웹 페이지 데이터만 사용합니다.",
-        "weeks": 4,
-        "metrics": [
-          "월 AI 실제 비용(원)",
-          "요약본 초안 대비 담당자 수정 건수",
-          "건당 처리 소요 시간(분)",
-          "담당자 검토 통과율(%)"
-        ],
-        "stopConditions": [
-          "월 AI 비용이 사전 지정 상한을 초과하는 경우",
-          "요약본 오류로 담당자 수정 건수가 건당 5건을 초과하는 경우",
-          "공개 페이지 수집 실패율이 50% 이상인 경우",
-          "비용 부담 부서 미지정 상태가 파일럿 종료 시까지 해소되지 않는 경우"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "운영기획팀의 '경쟁 서비스 업데이트 조사' 자동화 신청은 반려(reject) 판정을 받았습니다. 보안 등급은 Tier 1로, 등급을 높이는 위험 요인은 없으나 월 순절감액이 -10,242원으로 비용 대비 효익이 확인되지 않습니다. 승격을 위해서는 월 비용 상한과 비용 부담 부서 지정이 필요합니다.",
+      "requests": [],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 2933,
-        "outputTokens": 558,
-        "latencyMs": 5486,
+        "inputTokens": 2874,
+        "outputTokens": 207,
+        "latencyMs": 2440,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:57:05.163Z"
+    "generatedAt": "2026-12-13T06:43:32.072Z"
   },
   "case-08": {
     "extract": {
-      "summary": "개발팀의 변경 사항 목록을 받아 정해진 양식에 맞는 업데이트 공지 초안을 자동으로 작성한다.",
+      "summary": "개발팀의 변경 사항 목록을 받아 정해진 양식에 맞는 업데이트 공지 초안을 자동 작성한다.",
       "steps": [
         {
           "name": "변경 사항 입력",
-          "detail": "공지 담당자가 개발팀의 변경 사항 목록을 AI 포털에 붙여 넣는다.",
+          "detail": "공지 담당자가 개발팀에서 받은 변경 사항 목록을 AI 포털에 입력한다.",
           "mode": "human_only",
-          "reason": "사람이 직접 자료를 입력하는 단계이며 AI가 개입하지 않는다."
+          "reason": "사람이 자료를 직접 붙여 넣는 단계이며 AI가 하는 일이 없다."
         },
         {
-          "name": "공지 초안 생성",
-          "detail": "AI가 변경 사항 목록을 정해진 공지 양식에 맞춰 초안으로 변환한다.",
+          "name": "초안 생성",
+          "detail": "AI가 변경 사항 목록을 받아 정해진 공지 양식에 맞는 초안을 작성한다.",
           "mode": "human_review",
-          "reason": "AI가 초안을 만들고 사람이 확인한 뒤에야 사용되는 단계다."
+          "reason": "AI가 초안을 만들지만 사람이 검토·수정 후에야 사용되는 단계다."
         },
         {
-          "name": "초안 검토 및 수정",
-          "detail": "공지 담당자가 AI 초안을 읽고 필요한 부분을 직접 고친다.",
+          "name": "초안 검토·수정",
+          "detail": "공지 담당자가 AI 초안을 읽고 필요한 부분을 고친다.",
           "mode": "human_only",
-          "reason": "사람이 AI 결과물을 검토하고 수정하는 단계다."
+          "reason": "사람이 직접 결과를 확인하고 편집하는 단계다."
         },
         {
           "name": "공지 게시",
           "detail": "담당자가 최종 공지를 공지 관리 도구에 직접 올린다.",
           "mode": "human_only",
-          "reason": "봇이 직접 게시하지 않고 사람이 시스템에 직접 올린다."
+          "reason": "봇이 직접 게시하지 않고 사람이 시스템에 등록한다."
         }
       ],
       "facts": {
@@ -985,7 +997,9 @@ export const CACHE = {
           "value": "no",
           "quote": "변경 사항 목록에는 아직 공개하지 않은 업데이트 내용이 들어 있고, 이용자 개인정보는 없다.",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 이용자 개인정보는 없다고 직접 명시하므로 답(no)을 뒷받침함."
         },
         "unreleased_data": {
           "value": "yes",
@@ -1003,34 +1017,41 @@ export const CACHE = {
           "value": "yes",
           "quote": "초안은 공지 담당자가 읽고 고친 뒤 공지 관리 도구에 직접 올리며",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "담당자가 읽고 고친 뒤 올린다고 하여 사람의 검토 절차를 직접 말함."
         },
         "writes_to_systems": {
           "value": "no",
           "quote": "봇이 공지를 직접 게시하지는 않고",
           "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "봇이 공지를 직접 게시하지 않는다고 명시하여 답(no)을 직접 뒷받침함."
         },
         "decides_about_people": {
           "value": "no",
           "quote": "특정 사람에 대한 결정도 하지 않는다.",
           "source": "description",
-          "verified": true
-        },
-        "fixed_path": {
-          "value": "yes",
-          "quote": "입력은 변경 사항 목록 하나, 출력은 공지 초안 하나이고 중간에 따로 찾아보거나 갈라지는 단계가 없어 매번 같은 경로다.",
-          "source": "description",
-          "verified": true
+          "verified": true,
+          "supported": true,
+          "supportReason": "인용문이 특정 사람에 대한 결정을 하지 않는다고 직접 명시함."
         }
       },
       "meta": {
         "step": "extract",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4457,
-        "outputTokens": 1051,
-        "latencyMs": 6531,
-        "cached": true
+        "inputTokens": 6197,
+        "outputTokens": 1255,
+        "latencyMs": 9027,
+        "cached": true,
+        "verify": {
+          "checked": 4,
+          "rejected": 0,
+          "inputTokens": 1932,
+          "outputTokens": 313,
+          "latencyMs": 2717
+        }
       }
     },
     "registry": {
@@ -1039,41 +1060,31 @@ export const CACHE = {
       "meta": {
         "step": "registry",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 4066,
+        "inputTokens": 4057,
         "outputTokens": 50,
-        "latencyMs": 1307,
+        "latencyMs": 1429,
         "cached": true
       }
     },
     "documents": {
-      "summary": "업데이트 공지 초안 작성 봇은 미공개 정보 취급 및 이용자 노출 산출물 생성으로 Tier 2 보안 등급이 적용되어 파일럿 한정 판정을 받았습니다. 월 순절감액 779,354원, 회수 기간 0.2개월로 경제적 효과는 양호하나, 팀 범위 확대 전 월 비용 상한 및 비용 부담 부서 지정이 필요합니다.",
-      "pilot": {
-        "goal": "정해진 공지 양식 준수율과 담당자 수정 부담 감소를 파일럿 범위 내에서 확인한다.",
-        "scope": "서비스운영팀 2명을 대상으로, 개발팀 변경 사항 목록을 입력받아 업데이트 공지 초안을 생성하는 단일 경로 업무에 한정하며, 미공개 업데이트 정보만 처리하고 이용자 개인정보는 취급하지 않는다.",
-        "weeks": 4,
-        "metrics": [
-          "공지 양식 준수율 (초안 대비 양식 항목 충족 비율)",
-          "담당자 평균 수정 소요 시간(분/건)",
-          "월 처리 건수 대비 봇 처리 완료 비율",
-          "월 AI 비용(원)"
-        ],
-        "stopConditions": [
-          "미공개 정보가 외부에 유출되는 사고 발생 시",
-          "공지 양식 준수율이 70% 미만으로 2회 연속 측정 시",
-          "담당자가 매 건마다 대폭 수정이 필요하다고 판단 시",
-          "월 AI 비용이 사전 협의 상한을 초과 시"
-        ]
-      },
-      "mergeProposal": null,
+      "summary": "업데이트 공지 초안 작성 건은 미공개 사내 정보를 다루고 산출물이 이용자에게 직접 노출되는 점을 고려하여 Tier 2 보안 등급으로 판정되었으며, 판정 결과는 \"파일럿 한정(pilot)\"입니다. 승격을 위해서는 월 비용 상한 및 비용 부담 부서 지정이 필요합니다. 월 AI 비용은 1,939원, 월 순절감액은 778,061원으로 산정되었습니다.",
+      "requests": [
+        {
+          "departmentId": "cs_policy",
+          "name": "CS정책팀",
+          "message": "「업데이트 공지 초안 작성」건(신청 팀: 서비스운영팀)의 산출물이 이용자에게 직접 노출되어 CS정책팀의 확인이 필요합니다. 이용자 대상 문구 기준(확정할 수 없는 약속 금지 등)에 대한 검토를 요청드립니다. 또한 AI가 생성한 초안이 공지 담당자의 검토·수정을 거쳐 공지 관리 도구에 게시되는 구조이므로, 발송 전 검토 책임자가 누구인지 확인하여 주시기 바랍니다. 검토 결과에 따라 승인, 조건부 승인(조건 명시), 또는 반려(이유 명시) 여부를 AX 추진팀 심사 담당에게 회신하여 주시기 바랍니다.",
+          "drafted": "ai"
+        }
+      ],
       "meta": {
         "step": "documents",
         "model": "au.anthropic.claude-sonnet-4-6",
-        "inputTokens": 2840,
-        "outputTokens": 602,
-        "latencyMs": 5717,
+        "inputTokens": 2839,
+        "outputTokens": 527,
+        "latencyMs": 4412,
         "cached": true
       }
     },
-    "generatedAt": "2026-12-13T02:57:18.721Z"
+    "generatedAt": "2026-12-13T06:43:46.945Z"
   }
 };

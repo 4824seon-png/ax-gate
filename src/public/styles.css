@@ -1756,3 +1756,33 @@ mark.masked {
     print-color-adjust: exact;
   }
 }
+
+/* 유관부서 라우팅과 요청서 */
+.dept-list {
+  margin: 6px 0 12px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.dept-item {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.dept-item p {
+  margin: 2px 0;
+}
+
+.requests {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.request-card p {
+  margin: 0 0 4px;
+}

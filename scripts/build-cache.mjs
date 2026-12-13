@@ -1,6 +1,6 @@
 // 시드 8건의 사전 계산 결과(src/public/data/cache.js)를 만든다.
-// 각 건마다 화면과 같은 순서로 실행한다: 결정적 검사 → 사실 추출(AI) → 대장 대조(AI) → 규칙 계산 → 문서 초안(AI).
-// HTTP를 거치지 않고 핸들러를 직접 부른다. 로컬 AWS 자격 증명으로 실제 모델을 호출하므로 비용이 든다(건당 3회).
+// 각 건마다 화면과 같은 순서로 실행한다: 결정적 검사 → 사실 추출+근거 검증(AI) → 대장 대조(AI) → 규칙 계산 → 부서별 요청서(AI).
+// HTTP를 거치지 않고 핸들러를 직접 부른다. 로컬 AWS 자격 증명으로 실제 모델을 호출하므로 비용이 든다(건당 3~4회).
 // 사용: node scripts/build-cache.mjs              전체 생성
 //       node scripts/build-cache.mjs --only case-01   한 건만 다시 만들어 기존 파일에 합친다
 import { existsSync } from "node:fs";
@@ -59,18 +59,16 @@ async function callApi(handler, path, payload) {
 const asCached = (result) => ({ ...result, meta: { ...result.meta, cached: true } });
 
 /**
- * 문서 초안 결과가 계약서 2.6절 형식을 채웠는지 본다. 빠진 것의 이름을 돌려준다.
- * 서버의 정규화는 모델이 pilot을 다른 모양으로 내면 빈 값으로 채워 200으로 응답하므로,
- * 여기서 걸러 내지 않으면 빈 파일럿 계획이 사전 계산 결과로 저장된다.
+ * 요청서 결과가 형식을 채웠는지 본다. 빠진 것의 이름을 돌려준다.
+ * 서버는 AI 초안이 빠진 부서를 규칙 문장으로 채워 200으로 응답하므로, 사전 계산 결과에는 AI 초안만 남게 여기서 거른다.
  */
-function documentProblems(documents) {
+function documentProblems(documents, departments) {
   const problems = [];
-  const pilot = documents?.pilot ?? {};
   if (typeof documents?.summary !== "string" || documents.summary.trim() === "") problems.push("summary 비어 있음");
-  if (typeof pilot.goal !== "string" || pilot.goal.trim() === "") problems.push("pilot.goal 비어 있음");
-  if (typeof pilot.scope !== "string" || pilot.scope.trim() === "") problems.push("pilot.scope 비어 있음");
-  if (!Array.isArray(pilot.metrics) || pilot.metrics.length === 0) problems.push("pilot.metrics 비어 있음");
-  if (!Array.isArray(pilot.stopConditions) || pilot.stopConditions.length === 0) problems.push("pilot.stopConditions 비어 있음");
+  const requests = Array.isArray(documents?.requests) ? documents.requests : [];
+  if (requests.length !== departments.length) problems.push(`요청서 ${requests.length}건(부서 ${departments.length}곳)`);
+  const templated = requests.filter((r) => r.drafted !== "ai").map((r) => r.departmentId);
+  if (templated.length > 0) problems.push(`AI 초안이 빠진 부서: ${templated.join(", ")}`);
   return problems;
 }
 
@@ -120,14 +118,14 @@ async function main() {
   }
   // 승인 도구 목록은 시드의 것을 쓴다(없으면 기본 가정값 그대로).
   const assumptions = Array.isArray(APPROVED_TOOLS)
-    ? { ...pricing.DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS }
-    : pricing.DEFAULT_ASSUMPTIONS;
+    ? { ...pricing.DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS, registryEntries: REGISTRY }
+    : { ...pricing.DEFAULT_ASSUMPTIONS, registryEntries: REGISTRY };
 
   const targets = args.only ? CASES.filter((c) => c.id === args.only) : CASES;
   if (targets.length === 0) throw new Error(`시드에 없는 건입니다: ${args.only}`);
 
-  // 기존 결과 위에 덮어쓴다. 이번에 실패한 건은 이전 결과가 있으면 그대로 둔다.
-  const existing = await loadExistingCache();
+  // --only이면 기존 결과 위에 덮어쓴다(이번에 실패한 건은 이전 결과 유지). 전체 생성은 형식이 바뀌었을 수 있어 새로 만든다.
+  const existing = args.only ? await loadExistingCache() : {};
   const caseIds = new Set(CASES.map((c) => c.id));
   const cache = Object.fromEntries(Object.entries(existing).filter(([id]) => caseIds.has(id)));
 
@@ -160,9 +158,10 @@ async function main() {
         },
         registry: { recommendation: registry.recommendation, matches: registry.matches },
         registryEntries: REGISTRY,
+        departments: assessment.departments,
         reviewerNote: "",
       });
-      const problems = documentProblems(documents);
+      const problems = documentProblems(documents, assessment.departments);
       if (problems.length > 0) {
         throw new Error(`문서 초안이 불완전합니다(${problems.join(", ")}). 모델 원응답 구조: ${shapeOf(lastRawInput)}`);
       }
@@ -173,7 +172,7 @@ async function main() {
         generatedAt: new Date().toISOString(),
       };
       console.log(
-        `완료 ${caseObj.id}: Tier ${assessment.tier}, 판정 제안 ${assessment.suggestedVerdict}, 대장 ${registry.recommendation} (${Date.now() - started}ms)`,
+        `완료 ${caseObj.id}: Tier ${assessment.tier}, 판정 제안 ${assessment.suggestedVerdict}, 대장 ${registry.recommendation}, 부서 ${assessment.departments.map((d) => d.id).join("/") || "없음"}, 근거 검증 ${extract.meta.verify?.checked ?? 0}개 중 탈락 ${extract.meta.verify?.rejected ?? 0}개 (${Date.now() - started}ms)`,
       );
     } catch (err) {
       failures.push({ id: caseObj.id, message: err?.message || String(err) });

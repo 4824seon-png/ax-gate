@@ -2,7 +2,7 @@
 // 순수 계산은 /logic.js 와 /shared/*.js 에 있고, 여기서는 DOM 과 저장소만 다룬다.
 // AI·사용자 입력에서 온 문자열은 dom.js 의 h()를 거쳐 텍스트 노드로만 들어간다(innerHTML 을 쓰지 않는다).
 import { scan, maskText, FINDING_LABELS } from "/shared/scanner.js";
-import { evaluate, FACT_KEYS, FACT_LABELS, SAFE_VALUE, VERDICTS } from "/shared/rules.js";
+import { evaluate, FACT_KEYS, FACT_LABELS, VERDICTS } from "/shared/rules.js";
 import { PRICING, PRICING_NOTE, DEFAULT_ASSUMPTIONS, ASSUMPTION_NOTES } from "/shared/pricing.js";
 import { CASES, REGISTRY, APPROVED_TOOLS } from "/data/seeds.js";
 import * as L from "/logic.js";
@@ -108,7 +108,7 @@ function scanOf(caseObj) {
 
 /** 지금의 수정과 가정값으로 규칙을 다시 계산한다. */
 function liveAssessment(caseObj, review) {
-  return evaluate(caseObj, scanOf(caseObj), review.extract, review.registry, review.overrides, assumptions());
+  return evaluate(caseObj, scanOf(caseObj), review.extract, review.registry, review.overrides, { ...assumptions(), registryEntries: allRegistryEntries() });
 }
 
 /** 화면에 보여 줄 심사 결과: 확정된 건은 확정 시점의 값, 아니면 지금 계산한 값. ④ 실행 전이면 null. */
@@ -186,12 +186,14 @@ function aiLogText(step, result) {
   let head;
   if (step === "extract") {
     const verified = FACT_KEYS.filter((key) => result.facts[key]?.verified === true).length;
-    head = `단계 ${result.steps.length}개 · 사실 ${FACT_KEYS.length}개 중 인용 검증 ${verified}개`;
+    const v = isObject(meta.verify) ? meta.verify : null;
+    const check = v && v.checked > 0 ? ` · 근거 검증 ${v.checked}개 중 탈락 ${v.rejected}개` : "";
+    head = `단계 ${result.steps.length}개 · 사실 ${FACT_KEYS.length}개 중 인용 원문 확인 ${verified}개${check}`;
   } else if (step === "registry") {
     const overlaps = result.matches.filter((m) => m && m.overlap !== "none").length;
     head = `권고 ${(L.RECOMMENDATION_LABELS[result.recommendation] ?? result.recommendation).split("(")[0]} · 겹치는 봇 ${overlaps}건`;
   } else {
-    head = `요약·파일럿 계획${result.mergeProposal ? "·통합 제안" : ""} 초안`;
+    head = `요약·부서별 요청서 ${Array.isArray(result.requests) ? result.requests.length : 0}건 초안`;
   }
   return `${head} · 입력 ${L.fmtTokens(meta.inputTokens)} · 출력 ${L.fmtTokens(meta.outputTokens)} · ${L.fmtMs(meta.latencyMs)} · ${cost === null ? "단가 없음" : L.fmtUsd(cost)}`;
 }
@@ -336,7 +338,7 @@ async function runAnalysis(caseId) {
   }
 }
 
-/** ⑥ 문서 초안을 만들고 ⑦ 보고서를 조립했다고 기록한다. */
+/** ⑥ 요약과 부서별 요청서 초안을 만들고 ⑦ 보고서를 조립했다고 기록한다. */
 async function runDocuments(caseId) {
   if (runtime.run) return;
   try {
@@ -345,12 +347,12 @@ async function runDocuments(caseId) {
     if (ok && review.confirmed) {
       setReview(
         caseId,
-        L.appendLog(review, { at: nowIso(), no: 7, actor: "client", text: "보고서 조립: 표·수치·조건은 규칙 계산 값, AI 문장은 요약·파일럿 계획·통합 제안에만 사용", kind: "ok" }),
+        L.appendLog(review, { at: nowIso(), no: 7, actor: "client", text: "보고서 조립: 표·수치·조건·부서 목록은 규칙 계산 값, AI 문장은 요약과 부서별 요청서에만 사용", kind: "ok" }),
       );
     }
   } catch (err) {
     console.error(err);
-    toast("문서 초안 생성 중 오류가 발생했습니다. 다시 시도해 주세요.");
+    toast("요청서 초안 생성 중 오류가 발생했습니다. 다시 시도해 주세요.");
   } finally {
     runtime.run = null;
     render();
@@ -443,7 +445,7 @@ function onReopen(caseId) {
   if (runtime.run) return;
   const review = getReview(caseId);
   if (!review.confirmed) return;
-  const next = L.appendLog(L.reopenReview(review), { at: nowIso(), no: 5, actor: "human", text: "확정 취소 · 문서 초안을 버리고 다시 수정", kind: "warn" });
+  const next = L.appendLog(L.reopenReview(review), { at: nowIso(), no: 5, actor: "human", text: "확정 취소 · 요청서 초안과 부서 회신을 버리고 다시 수정", kind: "warn" });
   setReview(caseId, next);
   render();
 }
@@ -473,6 +475,8 @@ function onRegister(caseId) {
   const review = getReview(caseId);
   const confirmed = review.confirmed;
   if (!caseObj || runtime.run || !confirmed || !L.canRegister(confirmed.verdict)) return;
+  // 검토 부서가 모두 승인(또는 조건부 승인)해야 대장에 올린다.
+  if (!L.departmentGate(confirmed.assessment, review.replies).ok) return;
   // 같은 건을 다시 등록하면 새 줄을 만들지 않고 기존 줄을 갱신한다.
   const existing = state.registry.find((r) => r.caseId === caseId)?.entry.id ?? null;
   const id = existing ?? `reg-u-${Date.now().toString(36)}`;
@@ -497,6 +501,15 @@ function onRegister(caseId) {
     ),
   );
   toast(`대장에 등록했습니다: ${entry.name}`);
+  render();
+}
+
+function onDepartmentReply(caseId, dept, status) {
+  const review = getReview(caseId);
+  if (!review.confirmed || runtime.run) return;
+  const next = L.setDepartmentReply(review, dept, status, nowIso());
+  if (next === review) return;
+  setReview(caseId, L.appendLog(next, { at: nowIso(), no: 7, actor: "human", text: `${dept.name} 회신 기록: ${L.REPLY_LABELS[status]}`, kind: status === "rejected" ? "warn" : "ok" }));
   render();
 }
 
@@ -604,7 +617,7 @@ function tierBadge(tier, suffix = "") {
 
 const STATUS_KIND = { waiting: "neutral", running: "info", needs_check: "warn", confirmed: "ok" };
 const STATE_KIND = { done: "ok", running: "info", error: "danger", active: "warn", pending: "neutral" };
-const ORIGIN_KIND = { scan: "regex", ai: "ai", ai_unverified: "warn", reviewer: "human", missing: "neutral" };
+const ORIGIN_KIND = { scan: "regex", ai: "ai", ai_unverified: "warn", ai_unsupported: "warn", reviewer: "human", missing: "neutral" };
 
 function spinner() {
   return h("span", { class: "spinner", "aria-hidden": "true" });
@@ -674,25 +687,21 @@ function viewQueue() {
       index,
       status,
       assessment,
-      priorityScore: assessment && typeof assessment.priorityScore === "number" ? assessment.priorityScore : null,
       custom: index >= CASES.length,
     };
   });
   const sorted = L.sortQueue(rows);
   const count = (status) => rows.filter((r) => r.status === status).length;
   const cachedCount = CASES.filter((c) => cacheFor(c.id, "extract")).length;
-  let rank = 0;
 
   const tableRows = sorted.map((row) => {
     const { caseObj, review, status, assessment } = row;
     const reviewed = status !== "waiting" && assessment;
-    if (reviewed) rank += 1;
     const running = runtime.run && runtime.run.caseId === caseObj.id;
     const verdictKey = review.confirmed ? review.confirmed.verdict : assessment ? (review.verdict ?? assessment.suggestedVerdict) : null;
     return {
       class: `queue-row status-${status}`,
       cells: [
-        reviewed ? String(rank) : "-",
         h(
           "div",
           { class: "queue-title" },
@@ -707,7 +716,7 @@ function viewQueue() {
         reviewed ? tierBadge(assessment.tier, status === "confirmed" ? "" : " (잠정)") : "-",
         reviewed && verdictKey ? `${VERDICTS[verdictKey] ?? verdictKey}${status === "confirmed" ? "" : " (제안)"}` : "-",
         reviewed ? h("span", { class: assessment.cost.netSavingKrw > 0 ? "num" : "num neg" }, L.fmtKrw(assessment.cost.netSavingKrw)) : "-",
-        reviewed ? h("span", { class: "num" }, L.fmtNumber(assessment.priorityScore, 1)) : "-",
+        reviewed ? String(assessment.departments.length) : "-",
         row.custom
           ? h("button", { type: "button", class: "btn btn-small btn-danger-outline", id: `del-${caseObj.id}`, disabled: Boolean(runtime.run), onclick: () => onDeleteCase(caseObj.id) }, "삭제")
           : "",
@@ -729,7 +738,7 @@ function viewQueue() {
           "p",
           { class: "lead" },
           `신청 ${cases.length}건 · 대기 ${count("waiting")}건 · 확인 필요 ${count("needs_check")}건 · 확정 ${count("confirmed")}건. `,
-          "심사한 건은 우선순위 점수(월 순절감액 ÷ 1만 × 등급 가중치)가 큰 순으로 위에 놓이고, 대기 건은 그 아래에 접수 순으로 놓입니다.",
+          "확인이 필요한 건이 위에, 그다음 대기·확정 건이 접수 순으로 놓입니다.",
         ),
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
@@ -744,7 +753,6 @@ function viewQueue() {
       caption: "심사 대상 목록",
       cardify: true,
       columns: [
-        { label: "순위", class: "col-num" },
         { label: "건" },
         { label: "팀" },
         { label: "신청자" },
@@ -753,7 +761,7 @@ function viewQueue() {
         { label: "등급" },
         { label: "판정" },
         { label: "월 순절감액", class: "col-num" },
-        { label: "우선순위 점수", class: "col-num" },
+        { label: "검토 부서", class: "col-num" },
         { label: "관리" },
       ],
       rows: tableRows,
@@ -1129,7 +1137,7 @@ function secScan(ctx) {
     h(
       "p",
       { class: "muted small" },
-      "정규식이 찾은 개인정보는 AI가 낮출 수 없는 하한입니다. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못합니다.",
+      "정규식이 찾은 개인정보와 사내 인프라 정보는 AI가 낮출 수 없는 하한입니다. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못합니다.",
     ),
   );
 }
@@ -1139,7 +1147,7 @@ function secExtract(ctx) {
   const ex = review.extract;
   const actor = ex && isObject(ex.meta) && ex.meta.model ? `AI · ${ex.meta.model}` : "AI";
   if (!ex) {
-    return panel(2, ctx, { actor }, aiMetaBlock("extract", ctx), pendingNote(ctx, "extract", "AI가 업무를 단계로 나누고 사실 7개를 인용문과 함께 뽑습니다. 인용문은 서버가 원문과 대조합니다."));
+    return panel(2, ctx, { actor }, aiMetaBlock("extract", ctx), pendingNote(ctx, "extract", "AI가 업무를 단계로 나누고 사실 6개를 인용문과 함께 뽑습니다. 인용문은 서버가 원문과 대조하고, 등급을 낮추는 값은 두 번째 AI 호출이 근거가 되는지 다시 검증합니다."));
   }
   const modeKind = { auto: "ok", human_review: "warn", human_only: "danger" };
   return panel(
@@ -1159,7 +1167,7 @@ function secExtract(ctx) {
         String(s.reason ?? ""),
       ]),
     }),
-    h("p", { class: "muted small" }, "AI가 뽑은 사실 7개는 ⑤ 담당자 확인의 표에 인용문·검증 여부와 함께 나옵니다."),
+    h("p", { class: "muted small" }, "AI가 뽑은 사실 6개는 ⑤ 담당자 확인의 표에 인용문·근거 종류·검증 결과와 함께 나옵니다."),
   );
 }
 
@@ -1234,8 +1242,6 @@ function secRules(ctx) {
     return panel(4, ctx, {}, pendingNote(ctx, "rules", "등급, 비용, 확인 필요 항목, 판정 제안은 AI가 아니라 규칙(rules.js)이 계산합니다."));
   }
   const form = mergedForm(caseObj, review);
-  const usedAssumptions = review.confirmed && isObject(review.confirmed.assumptions) ? review.confirmed.assumptions : assumptions();
-  const models = L.buildModelRows(assessment.cost, usedAssumptions.usdKrw);
   return panel(
     4,
     ctx,
@@ -1260,23 +1266,35 @@ function secRules(ctx) {
     assessment.conditions.length > 0
       ? h("ul", { class: "checklist" }, assessment.conditions.map((c) => h("li", null, h("span", { class: "check-box", "aria-hidden": "true" }), h("span", null, c), h("span", { class: "muted small" }, " 충족 전"))))
       : h("p", { class: "muted" }, "붙는 조건이 없습니다."),
+    h("h3", null, `유관부서 라우팅(${assessment.departments.length}곳)`),
+    h("p", { class: "muted small" }, "확인된 사실과 정규식 검사 결과로 규칙이 검토 부서를 고릅니다. 확정 뒤 AI가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록할 수 있습니다."),
+    departmentList(assessment.departments),
     h("h3", null, "비용"),
-    table({
-      caption: "모델별 비용(단가는 가정값 화면의 단가표 기준)",
-      columns: [{ label: "모델" }, { label: "건당 비용", class: "col-num" }, { label: "월 비용", class: "col-num" }, { label: "월 비용(원)", class: "col-num" }, { label: "선택" }],
-      rows: models.map((m) => ({
-        class: m.chosen ? "chosen" : null,
-        cells: [m.label, m.perItem, m.monthly, m.monthlyKrw, m.chosen ? badge("선택", "ok") : ""],
-      })),
-    }),
     dl(L.buildCostRows(assessment.cost, form), "kv kv-grid cost-kv"),
     h("p", { class: "muted small" }, "시급·환율·글자당 토큰·보수 계수는 가정값입니다. 토큰 수는 글자 수로 어림한 값이며 실측이 아닙니다."),
     h(
       "div",
       { class: "three-col" },
       h("div", { class: "mini-card" }, h("h3", null, "자동화 가치"), h("p", null, badge(L.VALUE_LEVEL_LABELS[assessment.value.level] ?? "-", "info")), h("p", { class: "small" }, assessment.value.reason)),
-      h("div", { class: "mini-card" }, h("h3", null, "구현 형태 권고"), h("p", null, badge(L.SHAPE_LABELS[assessment.shape.recommendation] ?? "-", "info")), h("p", { class: "small" }, assessment.shape.reason)),
       h("div", { class: "mini-card" }, h("h3", null, "판정 제안"), h("p", null, badge(VERDICTS[assessment.suggestedVerdict] ?? assessment.suggestedVerdict, "rules")), h("p", { class: "small" }, assessment.verdictReason)),
+    ),
+  );
+}
+
+/** 검토 부서 목록(이유와 확인 요청). replies가 있으면 회신 상태도 보여 준다. */
+function departmentList(departments, extra = null) {
+  if (departments.length === 0) return h("p", { class: "muted" }, "따로 확인할 부서가 없습니다.");
+  return h(
+    "ul",
+    { class: "dept-list" },
+    departments.map((d) =>
+      h(
+        "li",
+        { class: "dept-item", id: `dept-${d.id.replace(/[^A-Za-z0-9_-]/g, "-")}` },
+        h("p", null, h("strong", null, d.name), extra ? [" ", extra(d)] : null),
+        h("p", { class: "small" }, h("span", { class: "muted" }, "보내는 이유: "), d.reasons.join(" · ")),
+        h("p", { class: "small" }, h("span", { class: "muted" }, "확인 요청: "), d.checks.join(" · ")),
+      ),
     ),
   );
 }
@@ -1314,6 +1332,8 @@ function secReview(ctx) {
     const aiNote =
       ai && fact.origin === "ai_unverified"
         ? `AI 값: ${L.FACT_VALUE_LABELS[ai.value] ?? ai.value} — 안전한 쪽 값인데 인용이 원문에서 확인되지 않아 '모름'으로 계산`
+        : ai && fact.origin === "ai_unsupported"
+          ? `AI 값: ${L.FACT_VALUE_LABELS[ai.value] ?? ai.value} — 인용문이 이 값을 뒷받침하지 않아 '모름'으로 계산(${ai.supportReason || "근거 검증 탈락"})`
         : ai && (fact.origin === "reviewer" || fact.origin === "scan")
           ? `AI 값: ${L.FACT_VALUE_LABELS[ai.value] ?? ai.value}`
           : null;
@@ -1321,14 +1341,28 @@ function secReview(ctx) {
       id: `fact-row-${key}`,
       class: fact.risky ? "fact-risky" : null,
       cells: [
-        [h("span", null, FACT_LABELS[key] ?? key), h("code", { class: "fact-key" }, key), SAFE_VALUE[key] === null ? h("span", { class: "muted small" }, "위험 사실 아님 · 구현 형태 권고에만 사용") : null],
+        [h("span", null, FACT_LABELS[key] ?? key), h("code", { class: "fact-key" }, key)],
         [
           badge(L.FACT_VALUE_LABELS[fact.value] ?? "모름", fact.risky ? "danger" : fact.value === "unknown" ? "warn" : "ok"),
           fact.risky ? h("span", { class: "small risk-note" }, fact.value === "unknown" ? " 모름 → 위험 쪽으로 계산" : " 위험") : null,
         ],
         [fact.quote ? h("blockquote", { class: "quote" }, maskedNodes(fact.quote)) : h("span", { class: "muted" }, "인용 없음"), aiNote ? h("p", { class: "muted small" }, aiNote) : null],
         L.SOURCE_LABELS[fact.source] ?? "없음",
-        fact.verified ? badge(fact.origin === "scan" ? "검증됨(정규식)" : "검증됨", "ok") : fact.quote ? badge("미검증", "warn") : badge("근거 없음", "neutral"),
+        [
+          badge(L.BASIS_LABELS[fact.basis] ?? L.BASIS_LABELS.none, fact.basis === "artifact" || fact.basis === "scan" ? "ok" : fact.basis === "applicant" ? "info" : "neutral"),
+          " ",
+          fact.origin === "scan" || fact.origin === "reviewer"
+            ? null
+            : fact.quote && !fact.verified
+              ? badge("원문에 없음", "warn")
+              : fact.supported === true
+                ? badge("근거 검증 통과", "ok")
+                : fact.supported === false
+                  ? badge("근거 부족", "warn")
+                  : fact.verified
+                    ? badge("원문 확인", "ok")
+                    : null,
+        ],
         badge(L.ORIGIN_LABELS[fact.origin] ?? "없음", ORIGIN_KIND[fact.origin] ?? "neutral"),
         [
           segButtons({ idPrefix: `fact-${key}`, label: `${key} 값 고치기`, current: fact.value, disabled: locked, onPick: (value) => onFactEdit(id, key, value) }),
@@ -1383,11 +1417,12 @@ function secReview(ctx) {
     assessment.questions.length > 0
       ? [h("p", { class: "muted small" }, "값이 비어 있거나 '모름'이라 등급·조건을 바꿀 수 있는 항목만 규칙이 골라 묻습니다. 여기서 바로 답할 수 있습니다."), h("ul", { class: "questions" }, questionItems), inputWarning()]
       : h("p", { class: "muted" }, "되물을 항목이 없습니다."),
-    h("h3", null, "사실 7개"),
+    h("h3", null, `사실 ${FACT_KEYS.length}개`),
+    h("p", { class: "muted small" }, "인용문은 두 번 확인합니다: 원문에 글자 그대로 있는지(코드), 그 값을 실제로 뒷받침하는지(두 번째 AI 호출). 등급을 낮추는 값은 둘 다 통과해야 인정합니다."),
     table({
       caption: "사실 표: 예/아니오로 고치면 등급·비용·조건이 즉시 다시 계산됩니다",
       cardify: true,
-      columns: [{ label: "질문" }, { label: "값" }, { label: "근거 인용문" }, { label: "출처" }, { label: "검증" }, { label: "값의 출처" }, { label: "수정" }],
+      columns: [{ label: "질문" }, { label: "값" }, { label: "근거 인용문" }, { label: "출처" }, { label: "근거 종류·검증" }, { label: "값의 출처" }, { label: "수정" }],
       rows: factRows,
     }),
     h("h3", null, "신청서 값 수정"),
@@ -1466,7 +1501,7 @@ function secReview(ctx) {
             { class: pending.questions + pending.unknownFacts + pending.unverified > 0 ? "pending-counts warn" : "pending-counts", id: "pending-counts" },
             `미확인 항목 ${pending.questions}개(답하지 않은 확인 필요 항목) · 값이 '모름'인 사실 ${pending.unknownFacts}개 · 근거 미검증 항목 ${pending.unverified}개`,
           ),
-          h("button", { type: "button", class: "btn btn-primary", id: "btn-confirm", disabled: busy, onclick: () => onConfirm(id) }, "확정하고 문서 생성"),
+          h("button", { type: "button", class: "btn btn-primary", id: "btn-confirm", disabled: busy, onclick: () => onConfirm(id) }, "확정하고 부서 요청서 생성"),
         ),
   );
 }
@@ -1477,7 +1512,7 @@ function secDocuments(ctx) {
   const info = review.stepInfo.documents;
   const actor = docs && isObject(docs.meta) && docs.meta.model ? `AI · ${docs.meta.model}` : "AI";
   if (!review.confirmed) {
-    return panel(6, ctx, { actor }, pendingNote(ctx, "documents", "담당자가 확정하면 AI가 심사 결과 요약, 파일럿 계획, 통합 제안 초안을 씁니다."));
+    return panel(6, ctx, { actor }, pendingNote(ctx, "documents", "담당자가 확정하면 AI가 심사 결과 요약과, 규칙이 고른 부서마다 보낼 확인 요청서 초안을 씁니다."));
   }
   if (!docs) {
     return panel(
@@ -1485,10 +1520,10 @@ function secDocuments(ctx) {
       ctx,
       { actor },
       aiMetaBlock("documents", ctx),
-      pendingNote(ctx, "documents", "문서 초안이 아직 없습니다. 보고서의 표와 수치는 AI 초안 없이도 아래에 조립됩니다."),
+      pendingNote(ctx, "documents", "요청서 초안이 아직 없습니다. 보고서의 표와 수치는 AI 초안 없이도 아래에 조립됩니다."),
       // 생성 중에 새로고침하면 초안이 없는 채로 남으므로 다시 만들 수 있게 한다(오류일 때는 재시도 버튼이 따로 있다).
       ctx.running !== "documents" && info?.source !== "error"
-        ? h("button", { type: "button", class: "btn btn-primary", id: "btn-make-documents", disabled: ctx.busy, onclick: () => runDocuments(ctx.caseObj.id) }, "문서 초안 만들기")
+        ? h("button", { type: "button", class: "btn btn-primary", id: "btn-make-documents", disabled: ctx.busy, onclick: () => runDocuments(ctx.caseObj.id) }, "요청서 초안 만들기")
         : null,
     );
   }
@@ -1505,14 +1540,29 @@ function secDocuments(ctx) {
       ? h("p", { class: "alert alert-warn" }, "이 초안은 사전 계산 당시의 추출·대장 대조 결과로 쓴 문장입니다. 이번 심사의 판정·겹치는 봇과 다를 수 있으며, 판정과 조건은 보고서의 표가 기준입니다.")
       : null,
     h("p", { class: "summary" }, h("strong", null, "심사 결과 요약(AI 초안): "), docs.summary),
-    h("p", { class: "muted small" }, "AI가 쓴 문장은 요약, 파일럿 계획, 통합 제안 세 곳뿐입니다. 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립합니다."),
+    h("h3", null, `부서별 확인 요청서(${docs.requests.length}건)`),
+    h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않습니다. 보낼지와 문구는 담당자가 정합니다."),
+    docs.requests.length === 0
+      ? h("p", { class: "muted" }, "확인할 부서가 없어 요청서가 없습니다.")
+      : h(
+          "div",
+          { class: "requests" },
+          docs.requests.map((r) =>
+            h(
+              "div",
+              { class: "request-card" },
+              h("p", null, h("strong", null, `받는 곳: ${r.name ?? r.departmentId}`), " ", r.drafted === "template" ? badge("규칙 문장(AI 초안 없음)", "rules") : badge("AI 초안", "ai")),
+              h("blockquote", { class: "proposal" }, r.message),
+            ),
+          ),
+        ),
+    h("p", { class: "muted small" }, "AI가 쓴 문장은 요약과 요청서뿐입니다. 보낼 부서, 보내는 이유, 확인 요청 항목은 규칙이 정하고, 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립합니다."),
   );
 }
 
 function reportArticle(model) {
   // 같은 노드를 두 곳에 넣을 수 없으므로 쓸 때마다 새로 만든다.
   const aiBadge = () => (model.docsSource === "cache" ? [badge("AI 초안", "ai"), " ", badge("사전 계산 결과", "cache")] : badge("AI 초안", "ai"));
-  const pilot = model.pilot;
   return h(
     "article",
     { class: "report", id: "report" },
@@ -1526,23 +1576,23 @@ function reportArticle(model) {
     model.businessSummary ? h("p", null, h("strong", null, "업무: "), model.businessSummary) : null,
     model.summary
       ? h("p", null, h("strong", null, "심사 결과: "), model.summary, " ", aiBadge())
-      : h("p", { class: "muted" }, `AI 문서 초안이 없습니다${model.docsError ? `(오류: ${model.docsError})` : ""}. 아래 표와 수치는 규칙 계산 값입니다.`),
+      : h("p", { class: "muted" }, `AI 요약이 없습니다${model.docsError ? `(오류: ${model.docsError})` : ""}. 아래 표와 수치는 규칙 계산 값입니다.`),
     h("h3", null, "등급과 근거"),
     h("p", null, tierBadge(model.tier.tier)),
     list(model.tier.reasons),
     h("h3", null, "결정적 검사(정규식)"),
     model.mismatch ? h("p", { class: "alert alert-danger" }, model.mismatch) : null,
-    list(model.findings, "plain-list", "탐지된 키·이메일·전화번호 없음"),
+    list(model.findings, "plain-list", "탐지된 키·개인정보·사내 인프라 정보 없음"),
     h("h3", null, "사실 표"),
     table({
       cardify: true,
-      columns: [{ label: "질문" }, { label: "값" }, { label: "근거 인용문" }, { label: "출처" }, { label: "검증" }, { label: "값의 출처" }],
+      columns: [{ label: "질문" }, { label: "값" }, { label: "근거 인용문" }, { label: "출처" }, { label: "근거 종류·검증" }, { label: "값의 출처" }],
       rows: model.facts.map((f) => [
         f.question,
         `${f.value}${f.risky ? " (위험)" : ""}`,
         f.quote ? maskedNodes(f.quote) : "인용 없음",
         f.source,
-        f.verified ? "검증됨" : "미검증",
+        `${f.basis}${f.supported === true ? " · 근거 검증 통과" : f.supported === false ? " · 근거 부족" : ""}`,
         f.origin,
       ]),
     }),
@@ -1559,13 +1609,8 @@ function reportArticle(model) {
       ? list(model.registry.matches.map((m) => `${m.name}(${[m.team, m.owner ? `소유자 ${m.owner}` : ""].filter(Boolean).join(", ") || m.id}) · ${m.overlap} · 겹치는 단계: ${m.steps.join(", ") || "-"} · ${m.reason}`))
       : null,
     h("h3", null, "비용"),
-    table({
-      columns: [{ label: "모델" }, { label: "건당 비용", class: "col-num" }, { label: "월 비용", class: "col-num" }, { label: "월 비용(원)", class: "col-num" }, { label: "선택" }],
-      rows: model.models.map((m) => [m.label, m.perItem, m.monthly, m.monthlyKrw, m.chosen ? "선택" : ""]),
-    }),
     dl(model.costRows, "kv kv-grid cost-kv"),
     h("p", null, h("strong", null, `자동화 가치 ${model.value.level}: `), model.value.reason),
-    h("p", null, h("strong", null, `구현 형태 권고 ${model.shape.label}: `), model.shape.reason),
     h("h3", null, "판정과 조건"),
     h(
       "p",
@@ -1580,30 +1625,14 @@ function reportArticle(model) {
     model.verdict.openQuestions.length > 0
       ? [h("p", null, h("strong", null, "확정 시점에 남아 있던 확인 필요 항목")), list(model.verdict.openQuestions)]
       : null,
-    h("h3", null, "파일럿 계획 ", pilot ? aiBadge() : null),
-    pilot
-      ? [
-          dl(
-            [
-              ["목표", String(pilot.goal ?? "")],
-              ["범위", String(pilot.scope ?? "")],
-              ["기간", `${pilot.weeks ?? "-"}주`],
-            ],
-            "kv",
-          ),
-          h("p", null, h("strong", null, "지표")),
-          list(Array.isArray(pilot.metrics) ? pilot.metrics.map(String) : []),
-          h("p", null, h("strong", null, "중단 조건")),
-          list(Array.isArray(pilot.stopConditions) ? pilot.stopConditions.map(String) : []),
-        ]
-      : h("p", { class: "muted" }, "AI 문서 초안이 없습니다."),
-    model.mergeProposal
-      ? [
-          h("h3", null, "통합 제안 초안 ", aiBadge()),
-          h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않음. 겹치는 봇의 소유자에게 보낼지는 담당자가 정합니다."),
-          h("blockquote", { class: "proposal" }, model.mergeProposal),
-        ]
-      : null,
+    h("h3", null, `유관부서 확인(${model.gate.approved}/${model.gate.required} 승인${model.gate.rejected > 0 ? `, 반려 ${model.gate.rejected}` : ""})`),
+    model.departments.length === 0
+      ? h("p", { class: "muted" }, "확인할 부서 없음")
+      : table({
+          cardify: true,
+          columns: [{ label: "부서" }, { label: "보내는 이유" }, { label: "확인 요청" }, { label: "회신" }],
+          rows: model.departments.map((d) => [d.name, d.reasons.join(" · "), d.checks.join(" · "), d.statusLabel]),
+        }),
     h("h3", null, "수정 기록"),
     list(model.edits, "plain-list", "담당자 수정 없음"),
     h("h3", null, "사용한 가정값"),
@@ -1621,7 +1650,7 @@ function secReport(ctx) {
   const { review, caseObj, busy } = ctx;
   const confirmed = review.confirmed;
   if (!confirmed) {
-    return panel(7, ctx, {}, pendingNote(ctx, "report", "확정하면 보고서가 여기에 조립됩니다. 인쇄·복사하고 대장에 등록할 수 있습니다."));
+    return panel(7, ctx, {}, pendingNote(ctx, "report", "확정하면 부서 회신을 기록하고 보고서를 조립합니다. 모든 부서가 승인하면 대장에 등록할 수 있습니다."));
   }
   const model = L.buildReportModel({
     caseObj,
@@ -1637,12 +1666,36 @@ function secReport(ctx) {
     generatedAt: review.stepInfo.documents?.at ?? confirmed.at,
   });
   const text = L.buildReportText(model);
-  const registrable = L.canRegister(confirmed.verdict);
+  const gate = L.departmentGate(confirmed.assessment, review.replies);
+  const registrable = L.canRegister(confirmed.verdict) && gate.ok;
   const registered = state.registry.some((r) => r.caseId === caseObj.id);
   return panel(
     7,
     ctx,
-    { actor: "브라우저 조립 · 등록은 사람(담당자)" },
+    { actor: "사람(부서 회신·등록) · 보고서는 브라우저 조립" },
+    h("h3", { class: "no-print" }, `부서 회신(${gate.approved.length}/${gate.required.length} 승인)`),
+    h("p", { class: "muted small no-print" }, "부서에서 받은 회신을 기록합니다. 모든 부서가 승인 또는 조건부 승인해야 대장에 등록할 수 있습니다(데모에서는 담당자가 대신 누릅니다)."),
+    h(
+      "div",
+      { class: "no-print" },
+      departmentList(confirmed.assessment.departments, (d) => {
+        const current = review.replies?.[d.id]?.status ?? "pending";
+        const btn = (status) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: current === status ? "seg-btn on" : "seg-btn",
+              id: `reply-${d.id.replace(/[^A-Za-z0-9_-]/g, "-")}-${status}`,
+              "aria-pressed": current === status ? "true" : "false",
+              disabled: busy,
+              onclick: () => onDepartmentReply(caseObj.id, d, status),
+            },
+            L.REPLY_LABELS[status],
+          );
+        return h("span", { class: "seg", role: "group", "aria-label": `${d.name} 회신` }, btn("approved"), btn("conditional"), btn("rejected"));
+      }),
+    ),
     h(
       "div",
       { class: "report-tools no-print" },
@@ -1667,14 +1720,18 @@ function secReport(ctx) {
       h(
         "span",
         { class: "muted small" },
-        !registrable
+        !L.canRegister(confirmed.verdict)
           ? `'${VERDICTS[confirmed.verdict] ?? confirmed.verdict}' 판정은 새 봇이 생기지 않으므로 대장에 올리지 않습니다.`
+          : gate.rejected.length > 0
+            ? `반려한 부서가 있습니다(${gate.rejected.map((d) => d.name).join(", ")}). 확정을 취소하고 다시 심사하세요.`
+          : gate.pending.length > 0
+            ? `회신을 기다리는 부서 ${gate.pending.length}곳(${gate.pending.map((d) => d.name).join(", ")})이 승인해야 등록할 수 있습니다.`
           : registered
             ? ["대장에 등록됨. ", h("a", { href: "#/registry" }, "대장 보기")]
             : `등록하면 Tier ${confirmed.assessment.tier}, 확정 판정에 맞는 범위로 대장에 추가됩니다.`,
       ),
     ),
-    busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 문서 초안을 만드는 중입니다. 끝나면 요약·파일럿 계획이 채워집니다.") : null,
+    busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 요청서 초안을 만드는 중입니다. 끝나면 요약과 부서별 요청서가 채워집니다.") : null,
     reportArticle(model),
     h("details", { class: "copy-source no-print" }, h("summary", null, "복사용 텍스트 보기"), h("pre", { class: "report-text", tabindex: "0" }, text)),
   );
@@ -1999,10 +2056,10 @@ function viewAbout() {
     h(
       "p",
       { class: "lead" },
-      "AX 게이트는 직원이 개인으로 쓰던 AI 봇을 팀 공용으로 올리기 직전의 관문 심사를 준비하는 도구입니다. ",
-      "신청서와 실물(프롬프트·샘플)을 읽어 키·개인정보를 찾고, 업무를 단계로 나누고, 기존 봇 대장과 겹치는지 대조한 뒤, 보안 등급과 비용을 규칙으로 계산합니다. ",
-      "심사 담당자는 근거 인용문을 보고 사실을 고치고 판정을 확정하면 됩니다. ",
-      "확정하면 보고서와 파일럿 계획 초안이 만들어지고 대장에 등록할 수 있습니다.",
+      "AX 게이트는 직원이 개인으로 쓰던 AI 봇을 팀·부서·전사 공용으로 올리기 직전의 관문 심사를 준비하는 에이전트입니다. ",
+      "신청서와 실물(프롬프트·샘플)을 읽어 키·개인정보·사내 인프라 정보를 찾고, 업무를 단계로 나누고, 근거를 인용해 사실을 뽑고, 그 근거가 값을 뒷받침하는지 다시 검증합니다. ",
+      "규칙이 보안 등급·비용·검토 부서를 정하면, 심사 담당자가 사실을 확인하고 판정을 확정합니다. ",
+      "확정하면 에이전트가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록됩니다.",
     ),
     h("h2", null, "누가 무엇을 하는가"),
     table({
@@ -2011,38 +2068,39 @@ function viewAbout() {
       columns: [{ label: "주체" }, { label: "맡는 일" }, { label: "비고" }],
       rows: [
         [badge("양식", "neutral"), "건수 · 시간 · 계정 · 소유자", "신청자가 숫자와 선택지로 적습니다."],
-        [badge("정규식", "regex"), "키 · 이메일 · 전화 탐지와 가리기", "브라우저에서 실행합니다. AI가 낮출 수 없는 하한입니다."],
-        [badge("AI", "ai"), "단계 분해 · 사실 추출 · 중복 판단 · 문서 초안", "열거형·예/아니오·인용문·짧은 문장만 냅니다. 인용문은 서버가 원문과 대조합니다."],
-        [badge("규칙", "rules"), "등급 · 비용 · 되묻기 · 판정 제안", "rules.js가 계산합니다. 같은 입력이면 항상 같은 결과입니다."],
-        [badge("사람", "human"), "사실 수정 · 등급 확정 · 판정", "담당자가 고친 값이 가장 우선합니다. 수정 기록이 남습니다."],
+        [badge("정규식", "regex"), "키·토큰 · 이메일 · 전화 · 주민번호 · 카드번호 · 사내 인프라(사설 IP, 사내 도메인, 접속 문자열) 탐지와 가리기", "브라우저와 서버에서 실행합니다. AI가 낮출 수 없는 하한입니다."],
+        [badge("AI", "ai"), "단계 분해 · 사실 추출 · 근거 검증 · 중복 판단 · 부서별 요청서", "열거형·예/아니오·인용문·짧은 문장만 냅니다. 인용문은 서버가 원문과 대조하고, 두 번째 호출이 값을 뒷받침하는지 검증합니다."],
+        [badge("규칙", "rules"), "등급 · 비용 · 되묻기 · 검토 부서 · 판정 제안", "rules.js가 계산합니다. 같은 입력이면 항상 같은 결과입니다."],
+        [badge("사람", "human"), "사실 수정 · 판정 확정 · 부서 회신 · 대장 등록", "담당자가 고친 값이 가장 우선합니다. 수정 기록이 남습니다."],
       ],
     }),
-    h("h2", null, "자율 에이전트가 아닌 3단계 워크플로"),
+    h("h2", null, "에이전트가 하는 일과 하지 않는 일"),
     h(
       "p",
       null,
-      "심사의 처리 경로는 매번 같습니다(사실 추출 → 대장 대조 → 문서 초안). 경로가 고정이라 자율 에이전트가 아닌 3단계 워크플로로 구현했습니다. ",
-      "모델이 다음에 할 일을 스스로 고르지 않으므로 결과를 예측하고 검증하기 쉽고, 단계 로그에는 실제로 실행한 단계만 남습니다. ",
-      "같은 기준(경로가 고정이면 단일 호출·워크플로, 건마다 달라지면 에이전트)을 심사 대상 봇의 구현 형태 권고에도 씁니다.",
+      "읽기(실물 검사) → 판단(사실 추출과 근거 검증, 대장 대조) → 연결(검토 부서 라우팅) → 작성(부서별 요청서) → 넘기기(담당자 확정, 부서 회신)의 순서로 일합니다. ",
+      "심사 경로는 매번 같으므로 모델이 다음 할 일을 스스로 고르지 않는 고정 경로로 구현했습니다. 결과를 예측하고 검증하기 쉽고, 단계 로그에는 실제로 실행한 단계만 남습니다. ",
+      "에이전트는 등급·금액·부서 목록을 정하지 않고, 요청서를 발송하지 않으며, 판정을 확정하지 않습니다.",
     ),
-    h("p", { class: "muted small" }, "기본 설정에서 세 단계 모두 Claude Sonnet 4.6을 Amazon Bedrock으로 호출합니다. 대장 대조는 처음에 더 싼 Claude Haiku 4.5로 했으나 같은 입력에서 판정이 달라지는 일이 있어 바꿨습니다. 실제로 쓴 모델은 각 단계에 표시됩니다."),
+    h("p", { class: "muted small" }, "기본 설정에서 모든 단계가 Claude Sonnet 4.6을 Amazon Bedrock으로 호출합니다(사실 추출, 근거 검증, 대장 대조, 요청서). 대장 대조는 처음에 더 싼 Claude Haiku 4.5로 했으나 같은 입력에서 판정이 달라지는 일이 있어 바꿨습니다. 실제로 쓴 모델은 각 단계에 표시됩니다."),
     h("h2", null, "등급 기준"),
     table({
       caption: "보안 등급(참고 기준)",
       cardify: true,
       columns: [{ label: "등급" }, { label: "조건" }, { label: "뜻" }],
       rows: [
-        [tierBadge(3), "개인정보를 개인 계정·키로 다룸 / 특정 사람에 대한 결정(제재 등) / 사람 검토 없이 다른 시스템에 쓰는 행동", "정식 평가를 거친 뒤에만 승격"],
-        [tierBadge(2), "Tier 3이 아니면서 개인정보·미공개 사내 정보·이용자 노출 산출물·다른 시스템 쓰기 중 하나에 해당하거나, 승인 도구(기업용 계정)가 아님", "조건을 붙이거나 범위를 한정해 진행"],
+        [tierBadge(3), "주민등록번호·카드번호 탐지 / 개인정보를 개인 계정·키로 다룸 / 특정 사람에 대한 결정(제재 등) / 사람 검토 없이 다른 시스템에 쓰는 행동", "정식 평가를 거친 뒤에만 승격"],
+        [tierBadge(2), "Tier 3이 아니면서 개인정보·미공개 사내 정보(사내 인프라 정보 포함)·이용자 노출 산출물·다른 시스템 쓰기 중 하나에 해당하거나, 승인 도구(기업용 계정)가 아니거나, 전사 범위", "조건을 붙이거나 범위를 한정해 진행"],
         [tierBadge(1), "위 조건에 해당하지 않음: 승인 도구를 기업용 계정으로 쓰고, 사람이 검토하며, 위험 사실이 없음", "대장에 등록만"],
       ],
     }),
     h(
       "ul",
       { class: "plain-list" },
-      h("li", null, "정규식이 찾은 개인정보는 AI 판단과 무관하게 '예'로 계산합니다."),
+      h("li", null, "정규식이 찾은 개인정보는 개인정보 '예', 사내 인프라 정보는 미공개 정보 '예'로 AI 판단과 무관하게 계산합니다."),
       h("li", null, "'모름'은 위험한 쪽으로 계산합니다."),
-      h("li", null, "등급을 낮추는 AI 값은 인용문이 원문에서 확인될 때만 인정합니다. 확인되지 않으면 '모름'입니다."),
+      h("li", null, "등급을 낮추는 AI 값은 인용문이 원문에 있고(코드 대조) 그 값을 뒷받침할 때(근거 검증)만 인정합니다. 아니면 '모름'입니다."),
+      h("li", null, "사용 범위가 넓을수록 조건이 쌓입니다: 팀(비용 상한) → 부서(공용 사용 안내) → 전사(사용 기록 보관, 정보보안팀 정식 승인)."),
       h("li", null, "우선순위: 담당자 수정 > 정규식 하한 > AI."),
     ),
     h("h2", null, "한계"),

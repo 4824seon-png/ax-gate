@@ -21,9 +21,12 @@ export const ACCOUNT_LABELS = Object.freeze({
   enterprise: "기업용 계정",
   none: "없음·미정",
 });
-export const SCOPE_LABELS = Object.freeze({ personal: "개인", team: "팀", org: "전사" });
+export const SCOPE_LABELS = Object.freeze({ personal: "개인", team: "팀", dept: "부서", org: "전사" });
 export const FACT_VALUE_LABELS = Object.freeze({ yes: "예", no: "아니오", unknown: "모름" });
-export const ORIGIN_LABELS = Object.freeze({ scan: "정규식", ai: "AI", ai_unverified: "AI 미검증", reviewer: "담당자", missing: "없음" });
+export const ORIGIN_LABELS = Object.freeze({ scan: "정규식", ai: "AI", ai_unverified: "AI 인용 미확인", ai_unsupported: "AI 근거 부족", reviewer: "담당자", missing: "없음" });
+// 근거의 종류. 실물(프롬프트·샘플)에서 나온 근거가 신청자의 서술보다 강하다.
+export const BASIS_LABELS = Object.freeze({ artifact: "실물 근거", applicant: "신청자 서술", scan: "정규식 탐지", reviewer: "담당자 확인", none: "근거 없음" });
+export const REPLY_LABELS = Object.freeze({ pending: "회신 대기", approved: "승인", conditional: "조건부 승인", rejected: "반려" });
 export const SOURCE_LABELS = Object.freeze({ description: "설명", prompt: "프롬프트", sample: "샘플", none: "없음" });
 export const STEP_MODE_LABELS = Object.freeze({ auto: "자동", human_review: "사람 확인", human_only: "사람 전담" });
 export const OVERLAP_LABELS = Object.freeze({ duplicate: "중복", partial: "일부 겹침", none: "겹침 없음" });
@@ -33,7 +36,6 @@ export const RECOMMENDATION_LABELS = Object.freeze({
   new: "신규(겹치는 봇 없음)",
 });
 export const VALUE_LEVEL_LABELS = Object.freeze({ high: "높음", mid: "보통", low: "낮음" });
-export const SHAPE_LABELS = Object.freeze({ single_call: "단일 호출", workflow: "워크플로", agent: "에이전트" });
 export const TIER_LABELS = Object.freeze({ 1: "등록만", 2: "경량 검토", 3: "정식 평가" });
 export const STATUS_LABELS = Object.freeze({ waiting: "대기", running: "실행 중", needs_check: "확인 필요", confirmed: "확정" });
 export const ACTOR_LABELS = Object.freeze({
@@ -52,8 +54,8 @@ export const STEP_DEFS = Object.freeze([
   { no: 3, id: "registry", name: "대장 대조", actor: "ai" },
   { no: 4, id: "rules", name: "등급·비용 계산", actor: "rules" },
   { no: 5, id: "review", name: "담당자 확인", actor: "human" },
-  { no: 6, id: "documents", name: "문서 초안", actor: "ai" },
-  { no: 7, id: "report", name: "보고서·대장 등록", actor: "client" },
+  { no: 6, id: "documents", name: "부서별 요청서", actor: "ai" },
+  { no: 7, id: "report", name: "부서 회신·대장 등록", actor: "human" },
 ]);
 
 export const AI_STEPS = Object.freeze(["extract", "registry", "documents"]);
@@ -236,7 +238,8 @@ export function emptyReview() {
     extract: null, // ② 결과(ExtractResult)
     registry: null, // ③ 결과(RegistryResult)
     evaluated: false, // ④ 실행 여부
-    documents: null, // ⑥ 결과(DocsResult)
+    documents: null, // ⑥ 결과(DocsResult: 요약과 부서별 요청서)
+    replies: {}, // ⑦ 부서 회신 { [부서 id]: { status, at } }
     stepInfo: {}, // AI 단계별 { source: "live" | "cache" | "error", error, code, reason, at }
     overrides: { facts: {}, form: {} }, // 담당자 수정
     edits: [], // 수정 기록 [{ at, text }]
@@ -256,7 +259,7 @@ export function isValidResult(step, data) {
   if (!isObject(data)) return false;
   if (step === "extract") return typeof data.summary === "string" && Array.isArray(data.steps) && isObject(data.facts);
   if (step === "registry") return Array.isArray(data.matches) && typeof data.recommendation === "string";
-  if (step === "documents") return typeof data.summary === "string" && isObject(data.pilot);
+  if (step === "documents") return typeof data.summary === "string" && Array.isArray(data.requests);
   return false;
 }
 
@@ -271,9 +274,8 @@ function isAssessmentLike(a) {
     Array.isArray(a.retroactive) &&
     Array.isArray(a.conditions) &&
     isObject(a.cost) &&
-    Array.isArray(a.cost.models) &&
     isObject(a.value) &&
-    isObject(a.shape) &&
+    Array.isArray(a.departments) &&
     typeof a.suggestedVerdict === "string"
   );
 }
@@ -298,6 +300,7 @@ export function normalizeReview(raw) {
     registry,
     evaluated,
     documents,
+    replies: confirmed && isObject(raw.replies) ? { ...raw.replies } : {},
     stepInfo: isObject(raw.stepInfo) ? raw.stepInfo : {},
     overrides: {
       facts: isObject(overrides.facts) ? { ...overrides.facts } : {},
@@ -433,7 +436,7 @@ export function countPending(assessment, factKeys) {
     if (!fact) continue;
     if (fact.value === "unknown") unknownFacts += 1;
     // 담당자가 직접 답했거나 정규식이 찾은 것은 AI 인용 검증 대상이 아니다.
-    if ((fact.origin === "ai" || fact.origin === "ai_unverified") && fact.verified !== true) unverified += 1;
+    if (fact.origin === "ai_unverified" || fact.origin === "ai_unsupported") unverified += 1;
   }
   return { questions: Array.isArray(assessment?.questions) ? assessment.questions.length : 0, unknownFacts, unverified };
 }
@@ -458,11 +461,38 @@ export function confirmReview(review, { verdict, assessment, assumptions, now })
   };
 }
 
-/** 확정 취소: 문서 초안을 버리고 다시 고칠 수 있게 한다. 대장에 등록한 항목은 그대로 둔다. */
+/** 확정 취소: 요청서 초안과 부서 회신을 버리고 다시 고칠 수 있게 한다. 대장에 등록한 항목은 그대로 둔다. */
 export function reopenReview(review) {
   const stepInfo = { ...review.stepInfo };
   delete stepInfo.documents;
-  return { ...review, confirmed: null, documents: null, stepInfo };
+  return { ...review, confirmed: null, documents: null, replies: {}, stepInfo };
+}
+
+// ───────── 부서 회신 ─────────
+
+/** 부서 회신을 기록한다. status: pending | approved | conditional | rejected */
+export function setDepartmentReply(review, dept, status, now) {
+  if (!Object.hasOwn(REPLY_LABELS, status)) return review;
+  const before = review.replies?.[dept.id]?.status ?? "pending";
+  if (before === status) return review;
+  return {
+    ...review,
+    replies: { ...(review.replies ?? {}), [dept.id]: { status, at: now } },
+    edits: [...review.edits, { at: now, text: `${dept.name} 회신: ${REPLY_LABELS[before]} → ${REPLY_LABELS[status]}` }],
+  };
+}
+
+/**
+ * 대장 등록 관문: 확정 때 정해진 검토 부서가 모두 승인(또는 조건부 승인)해야 등록할 수 있다.
+ * 반환: { required, approved, pending, rejected, ok }
+ */
+export function departmentGate(assessment, replies) {
+  const required = Array.isArray(assessment?.departments) ? assessment.departments : [];
+  const statusOf = (d) => replies?.[d.id]?.status ?? "pending";
+  const approved = required.filter((d) => statusOf(d) === "approved" || statusOf(d) === "conditional");
+  const pending = required.filter((d) => statusOf(d) === "pending");
+  const rejected = required.filter((d) => statusOf(d) === "rejected");
+  return { required, approved, pending, rejected, ok: pending.length === 0 && rejected.length === 0 };
 }
 
 // ───────── AI 호출 비용 ─────────
@@ -523,16 +553,10 @@ export function summarizeCalls(review, pricing) {
 
 // ───────── 큐 정렬 ─────────
 
-/**
- * 큐의 순서: 심사된 건(확인 필요·확정)을 priorityScore 가 큰 순으로 먼저, 대기 건은 원래 순서로 뒤에.
- * rows: [{ status, priorityScore, index, … }]
- */
+/** 큐의 순서: 확인 필요 → 대기 → 확정, 같은 상태 안에서는 접수 순. rows: [{ status, index, … }] */
 export function sortQueue(rows) {
-  const reviewed = rows.filter((r) => r.status !== "waiting" && isNum(r.priorityScore));
-  const rest = rows.filter((r) => !(r.status !== "waiting" && isNum(r.priorityScore)));
-  reviewed.sort((a, b) => b.priorityScore - a.priorityScore || a.index - b.index);
-  rest.sort((a, b) => a.index - b.index);
-  return [...reviewed, ...rest];
+  const rank = { needs_check: 0, waiting: 1, confirmed: 2 };
+  return [...rows].sort((a, b) => (rank[a.status] ?? 1) - (rank[b.status] ?? 1) || a.index - b.index);
 }
 
 // ───────── 요청 본문 ─────────
@@ -589,7 +613,7 @@ export function buildRegistryRequest(casePayload, extract, entries) {
   };
 }
 
-/** 문서 초안 요청(계약서 2.6절). 등급·판정·조건·금액은 규칙 계산과 담당자 확정 값을 그대로 넣는다. */
+/** 요청서 초안 요청(계약서 2.6절). 등급·판정·조건·금액·부서 목록은 규칙 계산과 담당자 확정 값을 그대로 넣는다. */
 export function buildDocumentsRequest({ casePayload, extract, registry, assessment, verdict, verdictLabels, entries, reviewerNote }) {
   const matches = Array.isArray(registry?.matches) ? registry.matches : [];
   return {
@@ -609,6 +633,7 @@ export function buildDocumentsRequest({ casePayload, extract, registry, assessme
     },
     registry: { recommendation: registry?.recommendation ?? "new", matches },
     registryEntries: entries,
+    departments: Array.isArray(assessment.departments) ? assessment.departments : [],
     reviewerNote: typeof reviewerNote === "string" ? reviewerNote : "",
   };
 }
@@ -755,12 +780,11 @@ export function isUsableCase(c) {
 
 /** 비용 요약 행([이름, 값]). ④ 화면과 보고서가 같이 쓴다. form 은 담당자 수정을 덮어쓴 신청서 값. */
 export function buildCostRows(cost, form) {
-  const chosen = cost.models.find((m) => m.id === cost.chosenModelId) ?? null;
   return [
     ["월 처리 건수", isNum(form.monthlyCount) ? `${fmtNumber(form.monthlyCount)}건` : "-"],
     ["건당 입력", `${fmtNumber(Math.round(cost.inputChars))}자 → ${fmtTokens(cost.inputTokens)}`],
     ["건당 출력", `${isNum(form.outputCharsPerItem) ? fmtNumber(form.outputCharsPerItem) : "-"}자 → ${fmtTokens(cost.outputTokens)}`],
-    ["선택 모델", chosen ? chosen.label : "-"],
+    ["계산 모델", cost.modelLabel || "-"],
     ["월 AI 비용", `${fmtKrw(cost.monthlyAiKrw)}${form.batchable === true ? " (배치 처리, 단가 절반)" : ""}`],
     ["절감 시간", `월 ${fmtHours(cost.savedHours)}`],
     ["검수 시간", `월 ${fmtHours(cost.reviewHours)}`],
@@ -770,23 +794,11 @@ export function buildCostRows(cost, form) {
   ];
 }
 
-/** 모델별 비용 행. 원화는 환율 가정값으로 바꾼다. */
-export function buildModelRows(cost, usdKrw) {
-  const rate = isNum(usdKrw) ? usdKrw : 0;
-  return cost.models.map((m) => ({
-    label: m.label,
-    perItem: fmtUsd(m.perItemUsd),
-    monthly: fmtUsd(m.monthlyUsd),
-    monthlyKrw: fmtKrw(m.monthlyUsd * rate),
-    chosen: m.id === cost.chosenModelId,
-  }));
-}
-
 // ───────── 보고서 ─────────
 
 /**
  * 보고서 한 건의 내용을 화면과 텍스트가 같이 쓰는 구조로 만든다.
- * 표·수치·조건은 심사 결과(assessment)에서 그대로 가져오고, AI 문장은 요약·파일럿 계획·통합 제안에만 쓴다.
+ * 표·수치·조건은 심사 결과(assessment)에서 그대로 가져오고, AI 문장은 요약과 부서별 요청서에만 쓴다.
  *
  * ctx: { caseObj, review, scanResult, assessment, verdict, assumptions, registryEntries, pricing, labels, notes, generatedAt }
  *   labels: { VERDICTS, FACT_KEYS, FACT_LABELS, FINDING_LABELS }
@@ -800,7 +812,6 @@ export function buildReportModel(ctx) {
   const docs = review.documents;
   const docsInfo = review.stepInfo?.documents ?? null;
   const entryById = new Map((registryEntries ?? []).map((e) => [e.id, e]));
-  const usdKrw = isNum(assumptions?.usdKrw) ? assumptions.usdKrw : 0;
 
   const info = [
     ["제목", caseObj.title],
@@ -832,6 +843,9 @@ export function buildReportModel(ctx) {
       source: SOURCE_LABELS[fact.source] ?? "없음",
       verified: fact.verified === true,
       origin: ORIGIN_LABELS[fact.origin] ?? "없음",
+      basis: BASIS_LABELS[fact.basis] ?? BASIS_LABELS.none,
+      supported: fact.supported === true ? true : fact.supported === false ? false : null,
+      supportReason: typeof fact.supportReason === "string" ? fact.supportReason : "",
     };
   });
 
@@ -859,7 +873,24 @@ export function buildReportModel(ctx) {
     });
 
   const costRows = buildCostRows(cost, form);
-  const models = buildModelRows(cost, usdKrw);
+  const requestById = new Map(
+    (Array.isArray(docs?.requests) ? docs.requests : []).filter((r) => isObject(r)).map((r) => [r.departmentId, r]),
+  );
+  const departments = (Array.isArray(assessment.departments) ? assessment.departments : []).map((d) => {
+    const req = requestById.get(d.id);
+    const status = review.replies?.[d.id]?.status ?? "pending";
+    return {
+      id: d.id,
+      name: d.name,
+      reasons: [...d.reasons],
+      checks: [...d.checks],
+      message: req ? String(req.message ?? "") : "",
+      drafted: req ? req.drafted ?? "ai" : "none",
+      status,
+      statusLabel: REPLY_LABELS[status] ?? REPLY_LABELS.pending,
+    };
+  });
+  const gate = departmentGate(assessment, review.replies);
 
   const suggested = assessment.suggestedVerdict;
   const assumptionRows = ASSUMPTION_FIELDS.map((f) => [
@@ -893,9 +924,9 @@ export function buildReportModel(ctx) {
       matches,
     },
     costRows,
-    models,
     value: { level: VALUE_LEVEL_LABELS[assessment.value.level] ?? "-", reason: assessment.value.reason },
-    shape: { label: SHAPE_LABELS[assessment.shape.recommendation] ?? "-", reason: assessment.shape.reason },
+    departments,
+    gate: { required: gate.required.length, approved: gate.approved.length, pending: gate.pending.length, rejected: gate.rejected.length, ok: gate.ok },
     verdict: {
       key: verdict,
       label: VERDICTS[verdict] ?? verdict,
@@ -906,9 +937,6 @@ export function buildReportModel(ctx) {
       conditions: [...assessment.conditions],
       openQuestions: (assessment.questions ?? []).map((q) => q.text),
     },
-    pilot: docs && isObject(docs.pilot) ? docs.pilot : null,
-    // 이번 심사에 겹치는 봇이 없으면 통합 제안을 싣지 않는다(사전 계산 초안이 다른 대조 결과로 쓰였을 수 있다).
-    mergeProposal: matches.length > 0 && docs && typeof docs.mergeProposal === "string" && docs.mergeProposal.trim() !== "" ? docs.mergeProposal : null,
     edits: review.edits.map((e) => `${fmtDateTime(e.at)} · ${e.text}`),
     assumptionRows,
     approvedTools: Array.isArray(assumptions?.approvedTools) ? assumptions.approvedTools : [],
@@ -940,7 +968,7 @@ export function buildReportText(model) {
   section("요약");
   if (model.businessSummary) out.push(`업무: ${model.businessSummary}`);
   if (model.summary) out.push(`심사 결과(AI 초안${model.docsSource === "cache" ? ", 사전 계산 결과" : ""}): ${model.summary}`);
-  else out.push("심사 결과 요약: AI 문서 초안이 없습니다.");
+  else out.push("심사 결과 요약: AI 요약이 없습니다.");
 
   section("등급과 근거");
   out.push(model.tier.text);
@@ -953,7 +981,8 @@ export function buildReportText(model) {
   section("사실 표");
   for (const f of model.facts) {
     const quote = f.quote ? `"${f.quote}"` : "(인용 없음)";
-    out.push(`- ${f.question}: ${f.value}${f.risky ? " [위험]" : ""} · 값의 출처 ${f.origin} · 근거 ${quote} · 출처 ${f.source} · ${f.verified ? "검증됨" : "미검증"}`);
+    const support = f.supported === true ? " · 근거 검증 통과" : f.supported === false ? ` · 근거 검증 탈락(${f.supportReason})` : "";
+    out.push(`- ${f.question}: ${f.value}${f.risky ? " [위험]" : ""} · 값의 출처 ${f.origin} · ${f.basis} ${quote} · 출처 ${f.source} · ${f.verified ? "원문 확인" : "원문 미확인"}${support}`);
   }
 
   section("단계 분해");
@@ -968,9 +997,7 @@ export function buildReportText(model) {
 
   section("비용");
   for (const [label, value] of model.costRows) out.push(`${label}: ${value}`);
-  for (const m of model.models) out.push(`- ${m.label}: 건당 ${m.perItem}, 월 ${m.monthly}(${m.monthlyKrw})${m.chosen ? " ← 선택" : ""}`);
   out.push(`자동화 가치: ${model.value.level} — ${model.value.reason}`);
-  out.push(`구현 형태 권고: ${model.shape.label} — ${model.shape.reason}`);
 
   section("판정과 조건");
   out.push(`판정: ${model.verdict.label}${model.verdict.differs ? ` (규칙 제안: ${model.verdict.suggestedLabel})` : " (규칙 제안과 같음)"}`);
@@ -983,22 +1010,11 @@ export function buildReportText(model) {
     bullets(model.verdict.openQuestions);
   }
 
-  section("파일럿 계획(AI 초안)");
-  if (model.pilot) {
-    out.push(`목표: ${model.pilot.goal ?? ""}`);
-    out.push(`범위: ${model.pilot.scope ?? ""}`);
-    out.push(`기간: ${model.pilot.weeks ?? "-"}주`);
-    out.push("지표:");
-    bullets(Array.isArray(model.pilot.metrics) ? model.pilot.metrics : []);
-    out.push("중단 조건:");
-    bullets(Array.isArray(model.pilot.stopConditions) ? model.pilot.stopConditions : []);
-  } else {
-    out.push("AI 문서 초안이 없습니다.");
-  }
-
-  if (model.mergeProposal) {
-    section("통합 제안 초안(AI 초안이며 발송되지 않음)");
-    out.push(model.mergeProposal);
+  section(`유관부서 확인(${model.gate.approved}/${model.gate.required} 승인${model.gate.rejected > 0 ? `, 반려 ${model.gate.rejected}` : ""})`);
+  if (model.departments.length === 0) out.push("- 확인할 부서 없음");
+  for (const d of model.departments) {
+    out.push(`- ${d.name} [${d.statusLabel}] 이유: ${d.reasons.join(", ")} / 확인 요청: ${d.checks.join(", ")}`);
+    if (d.message) out.push(`  요청서 초안(${d.drafted === "ai" ? "AI" : "규칙 문장"}, 발송되지 않음): ${d.message}`);
   }
 
   section("수정 기록");

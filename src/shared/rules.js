@@ -3,7 +3,7 @@
 // AI가 낸 값은 여기서 "유효 사실"로 걸러진 뒤에만 계산에 들어간다.
 import { DEFAULT_ASSUMPTIONS } from "./pricing.js";
 
-export const FACT_KEYS = ["personal_data", "unreleased_data", "customer_facing", "human_review", "writes_to_systems", "decides_about_people", "fixed_path"];
+export const FACT_KEYS = ["personal_data", "unreleased_data", "customer_facing", "human_review", "writes_to_systems", "decides_about_people"];
 
 export const FACT_LABELS = {
   personal_data: "이용자·직원의 개인정보를 입력으로 다루는가",
@@ -12,10 +12,8 @@ export const FACT_LABELS = {
   human_review: "산출물을 쓰기 전에 사람이 검토하는가",
   writes_to_systems: "다른 시스템에 쓰거나 실행하는 행동을 하는가(발송, 제재 적용, 데이터 수정)",
   decides_about_people: "특정 사람에 대한 결정(제재, 환불 거절 등)을 내리는가",
-  fixed_path: "처리 경로가 매번 같은 고정 단계인가",
 };
 
-// fixed_path는 위험 사실이 아니라서 안전한 값이 없다(null).
 export const SAFE_VALUE = {
   personal_data: "no",
   unreleased_data: "no",
@@ -23,7 +21,6 @@ export const SAFE_VALUE = {
   human_review: "yes",
   writes_to_systems: "no",
   decides_about_people: "no",
-  fixed_path: null,
 };
 
 export const VERDICTS = {
@@ -35,9 +32,24 @@ export const VERDICTS = {
   reject: "반려",
 };
 
+// 사용 범위. 넓을수록 승격 조건과 검토 부서가 늘어난다.
+export const SCOPES = { personal: "개인", team: "팀", dept: "부서", org: "전사" };
+
+// 유관부서. 어떤 사실이 확인되면 어느 부서가 무엇을 봐야 하는지는 routeDepartments가 정한다.
+export const DEPARTMENTS = {
+  security: "정보보안팀",
+  privacy: "개인정보보호 담당(법무팀)",
+  platform: "플랫폼·인프라팀",
+  cs_policy: "CS정책팀",
+  finance: "재무팀",
+};
+
+// 재무팀 검토가 필요한 월 AI 비용(원). 부서·전사 범위는 금액과 무관하게 재무팀을 거친다.
+export const FINANCE_REVIEW_KRW = 100000;
+
 // ───────── 내부 상수 ─────────
 
-const RISK_KEYS = FACT_KEYS.filter((key) => SAFE_VALUE[key] !== null);
+const RISK_KEYS = [...FACT_KEYS];
 const FACT_VALUES = ["yes", "no", "unknown"];
 const FACT_SOURCES = ["description", "prompt", "sample", "none"];
 const FALLBACK_APPROVED_TOOLS = ["Claude 기업용", "사내 AI 포털"];
@@ -137,6 +149,8 @@ function resolveAssumptions(assumptions) {
     safetyFactor: pickAssumption(given, base, "safetyFactor"),
     pricing: pricingSource.filter((model) => model && typeof model === "object"),
     approvedTools: toolsSource.filter((name) => typeof name === "string" && name.trim() !== ""),
+    // 대장 항목(겹치는 봇의 소유 팀 이름을 부서 라우팅에 쓴다). 없으면 id로 표시한다.
+    registryEntries: Array.isArray(given.registryEntries) ? given.registryEntries.filter((e) => e && typeof e.id === "string") : [],
   };
 }
 
@@ -160,7 +174,7 @@ function resolveForm(caseObj, overrideForm) {
     tool: typeof merged.tool === "string" ? merged.tool.trim() : "",
     accountType,
     backupOwner: typeof merged.backupOwner === "string" ? merged.backupOwner.trim() : "",
-    desiredScope: typeof merged.desiredScope === "string" ? merged.desiredScope : "",
+    desiredScope: Object.hasOwn(SCOPES, merged.desiredScope) ? merged.desiredScope : "",
     batchable: merged.batchable === true,
   };
 }
@@ -168,11 +182,13 @@ function resolveForm(caseObj, overrideForm) {
 // ───────── 3.1 유효 사실 ─────────
 
 // 정규식이 찾은 개인정보를 근거 칸에 넣을 문장으로 만든다(preview는 이미 가려진 값이다).
-function scanEvidence(scanResult) {
+const PERSONAL_FINDINGS = ["email", "phone", "national_id", "card"];
+
+function scanEvidence(scanResult, types = PERSONAL_FINDINGS) {
   const findings = Array.isArray(scanResult?.findings)
-    ? scanResult.findings.filter((f) => f && (f.type === "email" || f.type === "phone"))
+    ? scanResult.findings.filter((f) => f && types.includes(f.type))
     : [];
-  if (findings.length === 0) return { quote: "", source: "none", verified: false };
+  if (findings.length === 0) return { quote: "", source: "none", verified: false, supported: null, supportReason: "" };
   const first = findings[0];
   const where = Number.isFinite(first.line) ? `${first.line}행 ` : "";
   const rest = findings.length > 1 ? ` 외 ${findings.length - 1}건` : "";
@@ -180,6 +196,8 @@ function scanEvidence(scanResult) {
     quote: `${where}${typeof first.preview === "string" ? first.preview : ""}${rest}`.trim(),
     source: FACT_SOURCES.includes(first.source) ? first.source : "none",
     verified: true,
+    supported: null,
+    supportReason: "",
   };
 }
 
@@ -189,11 +207,14 @@ function effectiveFacts(scanResult, extract, overrideFacts) {
     const ai = extract && extract.facts && typeof extract.facts === "object" ? extract.facts[key] : null;
     const aiValue = ai && FACT_VALUES.includes(ai.value) ? ai.value : null;
     let evidence = aiValue === null
-      ? { quote: "", source: "none", verified: false }
+      ? { quote: "", source: "none", verified: false, supported: null, supportReason: "" }
       : {
           quote: typeof ai.quote === "string" ? ai.quote : "",
           source: FACT_SOURCES.includes(ai.source) ? ai.source : "none",
           verified: ai.verified === true,
+          // 근거 검증(서버의 두 번째 AI 호출): 인용문이 그 값을 실제로 뒷받침하는가. 검증하지 않았으면 null.
+          supported: ai.supported === true ? true : ai.supported === false ? false : null,
+          supportReason: typeof ai.supportReason === "string" ? ai.supportReason : "",
         };
     const reviewerValue = overrideFacts && typeof overrideFacts === "object" ? overrideFacts[key] : undefined;
 
@@ -208,29 +229,45 @@ function effectiveFacts(scanResult, extract, overrideFacts) {
       value = "yes";
       origin = "scan";
       evidence = scanEvidence(scanResult);
+    } else if (key === "unreleased_data" && scanResult && scanResult.hasInternalInfo === true) {
+      // 사내 인프라 정보(사설 IP, 사내 도메인, 접속 문자열)가 입력에 있으면 미공개 사내 정보다. AI가 낮출 수 없다.
+      value = "yes";
+      origin = "scan";
+      evidence = scanEvidence(scanResult, ["internal"]);
     } else if (aiValue === null) {
       value = "unknown";
       origin = "missing";
-    } else if (SAFE_VALUE[key] !== null && aiValue === SAFE_VALUE[key] && !evidence.verified) {
+    } else if (aiValue === SAFE_VALUE[key] && !evidence.verified) {
       // 등급을 낮추는 값은 인용문이 원문에서 확인돼야 인정한다
       value = "unknown";
       origin = "ai_unverified";
+    } else if (aiValue === SAFE_VALUE[key] && evidence.supported === false) {
+      // 인용문은 원문에 있지만 그 값을 뒷받침하지 않는다(근거 검증에서 탈락)
+      value = "unknown";
+      origin = "ai_unsupported";
     } else {
       value = aiValue;
       origin = "ai";
     }
-    const risky = SAFE_VALUE[key] !== null && value !== SAFE_VALUE[key];
-    facts[key] = { value, risky, origin, ...evidence };
+    const risky = value !== SAFE_VALUE[key];
+    // 근거의 종류: 실물(프롬프트·샘플)에서 나온 근거가 신청자의 서술보다 강하다.
+    const basis = origin === "reviewer" ? "reviewer"
+      : origin === "scan" ? "scan"
+      : origin === "ai" && evidence.verified && (evidence.source === "prompt" || evidence.source === "sample") ? "artifact"
+      : origin === "ai" && evidence.verified && evidence.source === "description" ? "applicant"
+      : "none";
+    facts[key] = { value, risky, origin, basis, ...evidence };
   }
   return facts;
 }
 
 // ───────── 3.2 등급 ─────────
 
-function computeTier(values, personal, toolApproved) {
+function computeTier(values, env) {
+  const { personal, toolApproved, sensitiveId, scope } = env;
   const risky = (key) => values[key] !== SAFE_VALUE[key];
-  if ((risky("personal_data") && personal) || risky("decides_about_people") || (risky("writes_to_systems") && risky("human_review"))) return 3;
-  if (risky("personal_data") || risky("unreleased_data") || risky("customer_facing") || risky("writes_to_systems") || !toolApproved) return 2;
+  if (sensitiveId || (risky("personal_data") && personal) || risky("decides_about_people") || (risky("writes_to_systems") && risky("human_review"))) return 3;
+  if (risky("personal_data") || risky("unreleased_data") || risky("customer_facing") || risky("writes_to_systems") || !toolApproved || scope === "org") return 2;
   return 1;
 }
 
@@ -257,6 +294,9 @@ function buildTierReasons(tier, facts, form, env, scanResult) {
   const reasons = [];
 
   if (tier === 3) {
+    if (env.sensitiveId) {
+      reasons.push("고유식별·결제 정보: 정규식 검사에서 주민등록번호 또는 카드번호 형식이 탐지됐습니다. 계정 종류와 무관하게 정식 평가 대상입니다.");
+    }
     if (facts.personal_data.risky && personal) {
       reasons.push(`개인정보 + 개인 계정: ${phrase("personal_data")}. 그런데 계정이 ${accountLabel}입니다(도구: ${toolName}).`);
     }
@@ -278,6 +318,9 @@ function buildTierReasons(tier, facts, form, env, scanResult) {
     };
     for (const key of Object.keys(labels)) {
       if (facts[key].risky) reasons.push(`${labels[key]}: ${phrase(key)}.`);
+    }
+    if (env.scope === "org") {
+      reasons.push("전사 범위: 전사에 배포하는 봇은 위험 사실과 무관하게 경량 검토 이상을 거칩니다.");
     }
     if (!toolApproved) {
       const listText = approvedTools.length > 0 ? approvedTools.join(", ") : "비어 있음";
@@ -303,7 +346,7 @@ function buildTierReasons(tier, facts, form, env, scanResult) {
 // 그래서 다른 unknown 이 안전한 값으로 확인되는 조합까지 넣어 "등급을 바꿀 수 있는가"를 본다.
 function buildQuestions(facts, tier, form, env) {
   const values = Object.fromEntries(FACT_KEYS.map((key) => [key, facts[key].value]));
-  const tierOf = (v) => computeTier(v, env.personal, env.toolApproved);
+  const tierOf = (v) => computeTier(v, env);
   const unknownKeys = RISK_KEYS.filter((key) => values[key] === "unknown");
   const questions = [];
 
@@ -363,36 +406,103 @@ function buildConditions(facts, form, env, recommendation) {
   if (facts.customer_facing.risky && facts.human_review.risky) items.push("이용자에게 나가기 전 사람 검토 단계 추가");
   if (facts.personal_data.risky) items.push("입력 전 개인정보 가리기 적용", "개인정보 처리위탁·국외이전 해당 여부 확인");
   if (recommendation === "merge") items.push("겹치는 단계의 통합 협의");
-  if (form.desiredScope === "team" || form.desiredScope === "org") items.push("월 비용 상한과 비용 부담 부서 지정");
+  if (env.scanResult?.hasInternalInfo === true) items.push("사내 인프라 정보(호스트·IP·접속 문자열)를 입력에서 빼거나 가리기");
+  // 범위가 넓을수록 조건이 쌓인다: 팀 ⊂ 부서 ⊂ 전사
+  const scope = form.desiredScope;
+  if (scope === "team" || scope === "dept" || scope === "org") items.push("월 비용 상한과 비용 부담 부서 지정");
+  if (scope === "dept" || scope === "org") items.push("부서 공용 사용 안내(입력 금지 데이터, 문의 창구) 배포");
+  if (scope === "org") items.push("사용 기록 보관과 월 1회 품질 점검", "전사 배포 전 정보보안팀 정식 승인");
   return items;
 }
 
-// ───────── 3.6 구현 형태 ─────────
+// ───────── 유관부서 라우팅 ─────────
 
-function buildShape(fixedPath, stepCount, aiStepCount) {
-  // AI가 맡는 단계(사람 전담이 아닌 단계)가 2개 이하이면 모델을 한 번 부르는 것으로 충분하다고 본다.
-  if (fixedPath === "yes" && aiStepCount <= 2) {
-    return {
-      recommendation: "single_call",
-      reason: `처리 경로가 매번 같고 AI가 맡는 단계가 ${aiStepCount}개뿐이라(전체 ${stepCount}개) 모델을 한 번 호출하는 것으로 충분합니다. 비용은 가장 싼 모델로 계산했습니다.`,
-    };
-  }
-  if (fixedPath === "yes") {
-    return {
-      recommendation: "workflow",
-      reason: `처리 경로가 매번 같고 AI가 맡는 단계가 ${aiStepCount}개라(전체 ${stepCount}개), 정해진 순서로 단계를 잇는 워크플로가 맞습니다.`,
-    };
-  }
-  if (fixedPath === "no") {
-    return {
-      recommendation: "agent",
-      reason: `처리 경로가 건마다 달라(단계 ${stepCount}개) 모델이 다음 단계를 스스로 고르는 에이전트 형태가 필요합니다.`,
-    };
-  }
-  return {
-    recommendation: "workflow",
-    reason: `처리 경로가 고정인지 확인되지 않아(단계 ${stepCount}개), 결과를 예측하기 쉬운 워크플로를 기본으로 권고합니다.`,
+/**
+ * 확인된 사실과 검사 결과로 이 건을 봐야 할 부서를 고른다. 각 부서에 왜 보내는지(reasons)와 무엇을 확인해 달라는지(checks)를 붙인다.
+ * 겹치는 기존 봇이 있으면 그 봇을 가진 팀도 넣는다.
+ */
+function routeDepartments({ facts, form, env, scanResult, retroactive, cost, registry, registryEntries }) {
+  const out = [];
+  const add = (id, name, reasons, checks) => {
+    if (reasons.length > 0) out.push({ id, name, reasons, checks });
   };
+
+  // 정보보안팀
+  {
+    const reasons = [];
+    const checks = [];
+    if (scanResult?.hasSecret === true) {
+      reasons.push("프롬프트·스크립트에 키가 적혀 있습니다");
+      checks.push("노출된 키의 폐기·재발급과 사용 기록 확인");
+    }
+    if (scanResult?.hasInternalInfo === true) {
+      reasons.push("입력에 사내 인프라 정보(호스트·IP·접속 문자열)가 들어 있습니다");
+      checks.push("사내 인프라 정보가 외부 모델로 나가지 않게 막는 방법 확인");
+    }
+    if (env.personal) {
+      reasons.push(`계정 종류가 ${ACCOUNT_LABELS[form.accountType]}입니다`);
+      checks.push("기업용 계정 전환 일정과 그전까지의 사용 범위");
+    } else if (!env.toolApproved) {
+      reasons.push(`승인 도구 목록에 없는 도구("${form.tool || "미기재"}")입니다`);
+      checks.push("도구 승인 검토(데이터 보관·학습 사용 설정, 접근 권한)");
+    }
+    if (facts.decides_about_people.risky || (facts.writes_to_systems.risky && facts.human_review.risky)) {
+      reasons.push("사람 개입 없는 행동 또는 사람에 대한 결정이 있을 수 있습니다");
+      checks.push("자동 실행 범위와 사람 승인 지점 확인");
+    }
+    if (form.desiredScope === "org") {
+      reasons.push("전사 배포를 신청했습니다");
+      checks.push("전사 배포 정식 승인(접근 권한, 사용 기록 보관 기간)");
+    }
+    add("security", DEPARTMENTS.security, reasons, checks);
+  }
+
+  // 개인정보보호 담당
+  if (facts.personal_data.risky) {
+    const reasons = [];
+    const checks = ["입력 전 개인정보 가리기 적용 확인", "개인정보 처리위탁·국외이전 해당 여부"];
+    if (facts.personal_data.origin === "scan") reasons.push("정규식 검사에서 개인정보가 탐지됐습니다");
+    else if (facts.personal_data.value === "yes") reasons.push("개인정보를 입력으로 다룹니다");
+    else reasons.push("개인정보를 다루는지 확인되지 않았습니다");
+    if (scanResult?.mismatch === true) reasons.push("신청서에는 \"개인정보 없음\"으로 신고했습니다");
+    if (env.sensitiveId) checks.push("고유식별·결제 정보를 다룰 근거가 없으면 입력 차단");
+    if (retroactive.length > 0) checks.push("개인 계정·키로 이미 보낸 데이터의 범위와 제공사 보관 설정");
+    add("privacy", DEPARTMENTS.privacy, reasons, checks);
+  }
+
+  // 플랫폼·인프라팀
+  if (facts.writes_to_systems.risky) {
+    add("platform", DEPARTMENTS.platform,
+      [facts.writes_to_systems.value === "yes" ? "다른 시스템에 쓰거나 실행합니다" : "다른 시스템에 쓰는지 확인되지 않았습니다"],
+      ["연동 계정의 쓰기 권한을 필요한 범위로 제한", "잘못 실행됐을 때 되돌리는 방법"]);
+  }
+
+  // CS정책팀
+  if (facts.customer_facing.risky) {
+    add("cs_policy", DEPARTMENTS.cs_policy,
+      [facts.customer_facing.value === "yes" ? "산출물이 이용자에게 나갑니다" : "산출물이 이용자에게 나가는지 확인되지 않았습니다"],
+      ["이용자 대상 문구 기준(확정할 수 없는 약속 금지 등)", facts.human_review.risky ? "발송 전 사람 검토 단계 추가" : "발송 전 검토 책임자 확인"]);
+  }
+
+  // 재무팀
+  {
+    const reasons = [];
+    if (form.desiredScope === "dept" || form.desiredScope === "org") reasons.push(`${SCOPES[form.desiredScope]} 범위로 비용 부담 부서를 정해야 합니다`);
+    if (cost.monthlyAiKrw >= FINANCE_REVIEW_KRW) reasons.push(`월 AI 비용이 ${formatKrw(cost.monthlyAiKrw)}으로 기준 ${formatKrw(FINANCE_REVIEW_KRW)} 이상입니다`);
+    add("finance", DEPARTMENTS.finance, reasons, ["월 비용 상한", "비용 부담 부서와 예산 항목"]);
+  }
+
+  // 겹치는 기존 봇을 가진 팀
+  const entryById = new Map((Array.isArray(registryEntries) ? registryEntries : []).map((e) => [e.id, e]));
+  const matches = Array.isArray(registry?.matches) ? registry.matches.filter((m) => m && m.overlap !== "none") : [];
+  for (const m of matches) {
+    const entry = entryById.get(m.registryId);
+    const steps = Array.isArray(m.overlappingSteps) ? m.overlappingSteps.join(", ") : "";
+    add(`owner:${m.registryId}`, entry ? `${entry.team}(${entry.name} 소유)` : `${m.registryId} 소유 팀`,
+      [`기존 봇과 ${m.overlap === "duplicate" ? "기능이 같습니다" : "단계가 일부 겹칩니다"}${steps ? `(${steps})` : ""}`],
+      [m.overlap === "duplicate" ? "기존 봇을 신청 팀이 같이 쓸 수 있는지" : "겹치는 단계를 통합하거나 공동 운영할지"]);
+  }
+  return out;
 }
 
 // ───────── 3.5 비용 ─────────
@@ -410,31 +520,20 @@ function measureInputChars(caseObj, form) {
   return measured > 0 ? measured : form.inputCharsPerItem;
 }
 
-function buildCost(caseObj, form, assumptions, shapeRecommendation) {
+function buildCost(caseObj, form, assumptions) {
   const { hourlyKrw, usdKrw, tokensPerChar, safetyFactor, pricing } = assumptions;
   const inputChars = measureInputChars(caseObj, form);
   const inputTokens = Math.round(inputChars * tokensPerChar * safetyFactor);
   const outputTokens = Math.round(form.outputCharsPerItem * tokensPerChar * safetyFactor);
   const batchFactor = form.batchable ? 0.5 : 1;
 
-  const models = pricing.map((model, index) => {
-    const perItemUsd = (inputTokens * nonNegative(model.inputPerM) + outputTokens * nonNegative(model.outputPerM)) / 1_000_000;
-    return {
-      id: typeof model.id === "string" && model.id !== "" ? model.id : `model-${index + 1}`,
-      label: typeof model.label === "string" && model.label !== "" ? model.label : String(model.id ?? `모델 ${index + 1}`),
-      perItemUsd,
-      monthlyUsd: perItemUsd * form.monthlyCount * batchFactor,
-    };
-  });
+  // 비용은 단가표의 첫 번째 모델(이 도구가 실제로 쓰는 모델)로 계산한다.
+  const model = pricing.length > 0 ? pricing[0] : null;
+  const perItemUsd = model ? (inputTokens * nonNegative(model.inputPerM) + outputTokens * nonNegative(model.outputPerM)) / 1_000_000 : 0;
+  const monthlyUsd = perItemUsd * form.monthlyCount * batchFactor;
+  const modelLabel = model ? String(model.label ?? model.id ?? "") : "";
 
-  let chosen = models.length > 0 ? models[0] : null;
-  if (chosen && shapeRecommendation === "single_call") {
-    for (const model of models) {
-      if (model.monthlyUsd < chosen.monthlyUsd) chosen = model; // 같은 값이면 앞에 있는 모델
-    }
-  }
-
-  const monthlyAiKrw = chosen ? chosen.monthlyUsd * usdKrw : 0;
+  const monthlyAiKrw = monthlyUsd * usdKrw;
   const savedHours = (form.monthlyCount * form.minutesPerItem) / 60;
   const reviewHours = (form.monthlyCount * form.reviewMinutesPerItem) / 60;
   const maintainHours = form.maintainHoursPerMonth;
@@ -445,8 +544,9 @@ function buildCost(caseObj, form, assumptions, shapeRecommendation) {
     inputChars,
     inputTokens,
     outputTokens,
-    models,
-    chosenModelId: chosen ? chosen.id : null,
+    modelLabel,
+    perItemUsd,
+    monthlyUsd,
     monthlyAiKrw,
     savedHours,
     reviewHours,
@@ -551,10 +651,11 @@ export function evaluate(caseObj, scanResult, extract, registry, overrides = {},
   const toolApproved = toolListed && form.accountType === "enterprise";
   const filedAccountType = caseObj && caseObj.form ? caseObj.form.accountType : undefined;
   const wasPersonal = filedAccountType === "personal_key" || filedAccountType === "personal_subscription";
-  const env = { personal, wasPersonal, toolApproved, toolListed, approvedTools: resolved.approvedTools };
+  const sensitiveId = scanResult?.hasSensitiveId === true;
+  const env = { personal, wasPersonal, toolApproved, toolListed, approvedTools: resolved.approvedTools, sensitiveId, scope: form.desiredScope, scanResult };
 
   const values = Object.fromEntries(FACT_KEYS.map((key) => [key, facts[key].value]));
-  const tier = computeTier(values, personal, toolApproved);
+  const tier = computeTier(values, env);
   const tierReasons = buildTierReasons(tier, facts, form, env, scanResult);
 
   const recommendation = registry && ["reuse", "merge", "new"].includes(registry.recommendation) ? registry.recommendation : "new";
@@ -562,10 +663,7 @@ export function evaluate(caseObj, scanResult, extract, registry, overrides = {},
   const retroactive = buildRetroactive(facts, env, scanResult);
   const conditions = buildConditions(facts, form, env, recommendation);
 
-  const stepCount = extract && Array.isArray(extract.steps) ? extract.steps.length : 0;
-  const aiStepCount = stepCount === 0 ? 0 : extract.steps.filter((s) => !s || s.mode !== "human_only").length;
-  const shape = buildShape(facts.fixed_path.value, stepCount, aiStepCount);
-  const cost = buildCost(caseObj, form, resolved, shape.recommendation);
+  const cost = buildCost(caseObj, form, resolved);
   const { level, reason, reducedHours } = buildValue(form, cost);
   const { suggestedVerdict, verdictReason } = buildVerdict({
     tier,
@@ -577,7 +675,7 @@ export function evaluate(caseObj, scanResult, extract, registry, overrides = {},
     registry,
     hourlyKrw: resolved.hourlyKrw,
   });
-  const priorityScore = (cost.netSavingKrw / 10000) * (tier === 3 ? 0.3 : tier === 2 ? 0.7 : 1);
+  const departments = routeDepartments({ facts, form, env, scanResult, retroactive, cost, registry, registryEntries: resolved.registryEntries });
 
   return {
     facts,
@@ -589,10 +687,9 @@ export function evaluate(caseObj, scanResult, extract, registry, overrides = {},
     conditions,
     cost,
     value: { level, reason },
-    shape,
+    departments,
     suggestedVerdict,
     verdictReason,
-    priorityScore,
   };
 }
 

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>AX 게이트 — 프로젝트 소개</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  :root {
+    --ink: #1c2430; --muted: #5b6676; --line: #d9dee6; --soft: #f3f5f8;
+    --accent: #1f5fbf; --accent-soft: #e8f0fc;
+    --ai: #6a3fb5; --ai-soft: #f1ebfa;
+    --rule: #0f7a5c; --rule-soft: #e6f4ef;
+    --human: #b5591a; --human-soft: #fcefe4;
+    --scan: #4a5568; --scan-soft: #edf0f4;
+    --warn: #b42318; --warn-soft: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 297mm; height: 210mm; padding: 13mm 15mm 11mm; position: relative; page-break-after: always; overflow: hidden; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; }
+  .kicker { font-size: 9pt; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+  h1 { font-size: 21pt; margin: 2mm 0 1mm; line-height: 1.25; }
+  h2 { font-size: 12pt; margin: 0 0 2mm; }
+  h3 { font-size: 10.5pt; margin: 0 0 1.5mm; }
+  p { margin: 0 0 2mm; }
+  .lead { color: var(--muted); font-size: 10.5pt; margin-bottom: 5mm; }
+  .foot { position: absolute; left: 15mm; right: 15mm; bottom: 6mm; display: flex; justify-content: space-between; font-size: 7.5pt; color: var(--muted); }
+  .grid { display: grid; gap: 5mm; flex: 1; min-height: 0; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: 1fr 1fr 1fr; }
+  .g-5-7 { grid-template-columns: 5fr 7fr; }
+  .card { border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 4.5mm; background: #fff; }
+  .card.soft { background: var(--soft); border-color: var(--soft); }
+  ul { margin: 0; padding-left: 4.5mm; }
+  li { margin-bottom: 1.2mm; }
+  .small { font-size: 9pt; }
+  .tiny { font-size: 8pt; color: var(--muted); }
+  .muted { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  th, td { text-align: left; vertical-align: top; padding: 1.6mm 2mm; border-bottom: 1px solid var(--line); }
+  th { font-size: 8.5pt; color: var(--muted); font-weight: 700; background: var(--soft); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: .3mm 1.8mm; border-radius: 1.5mm; white-space: nowrap; }
+  .t-ai { background: var(--ai-soft); color: var(--ai); }
+  .t-rule { background: var(--rule-soft); color: var(--rule); }
+  .t-human { background: var(--human-soft); color: var(--human); }
+  .t-scan { background: var(--scan-soft); color: var(--scan); }
+  .t-warn { background: var(--warn-soft); color: var(--warn); }
+  .flow { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  .flow li { display: grid; grid-template-columns: 7mm 1fr; gap: 2mm; margin-bottom: 1.8mm; align-items: start; }
+  .flow li::before { counter-increment: s; content: counter(s); width: 6mm; height: 6mm; border-radius: 50%; background: var(--soft); color: var(--muted); font-weight: 700; font-size: 8.5pt; display: flex; align-items: center; justify-content: center; margin-top: .3mm; }
+  .flow.after li::before { background: var(--accent-soft); color: var(--accent); }
+  .flow li.human::before { background: var(--human); color: #fff; }
+  .pain { border-left: 1.2mm solid var(--warn); background: var(--warn-soft); padding: 2.5mm 3.5mm; border-radius: 0 2mm 2mm 0; }
+  .ok { border-left: 1.2mm solid var(--rule); background: var(--rule-soft); padding: 2.5mm 3.5mm; border-radius: 0 2mm 2mm 0; }
+  .callout { border-left: 1.2mm solid var(--accent); background: var(--accent-soft); padding: 2.5mm 3.5mm; border-radius: 0 2mm 2mm 0; }
+  .col-head { display: flex; align-items: center; gap: 2mm; margin-bottom: 2.5mm; }
+  .col-head .ico { width: 8mm; height: 8mm; border-radius: 2mm; display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; font-size: 11pt; }
+  .stat { display: flex; gap: 3mm; align-items: baseline; }
+  .stat b { font-size: 16pt; color: var(--accent); white-space: nowrap; }
+  /* 표지 */
+  .cover { background: linear-gradient(135deg, #0f2a52 0%, #1f5fbf 100%); color: #fff; }
+  .cover .kicker { color: #a9c6f2; }
+  .cover h1 { font-size: 34pt; margin-top: 18mm; }
+  .cover .sub { font-size: 14pt; color: #dce8fb; margin-bottom: 10mm; max-width: 210mm; line-height: 1.55; }
+  .cover .pill-row { display: flex; gap: 3mm; flex-wrap: wrap; margin-bottom: 10mm; }
+  .cover .pill { border: 1px solid rgba(255,255,255,.4); border-radius: 10mm; padding: 1.5mm 4mm; font-size: 10pt; }
+  .cover .links { margin-top: auto; font-size: 9.5pt; color: #dce8fb; }
+  .cover .links b { color: #fff; display: inline-block; width: 22mm; }
+  .cover .note { font-size: 8.5pt; color: #a9c6f2; margin-top: 4mm; }
+  .cover .foot { color: #a9c6f2; }
+</style>
+</head>
+<body>
+
+<!-- 1. 표지 -->
+<section class="page cover">
+  <div class="kicker">ENSAPIA AI HACKATHON · 과제 02 개발 트랙</div>
+  <h1>AX 게이트</h1>
+  <p class="sub">직원이 개인으로 쓰던 AI 봇을 팀·부서·전사 공용으로 올리기 전에,<br>
+    에이전트가 실물을 읽어 심사 자료를 만들고 확인할 유관부서까지 연결합니다.<br>
+    판정과 등록은 사람이 확정합니다.</p>
+  <div class="pill-row">
+    <span class="pill">실물(프롬프트·샘플) 검사</span>
+    <span class="pill">인용 근거 2단계 검증</span>
+    <span class="pill">규칙으로 등급·비용 계산</span>
+    <span class="pill">유관부서 라우팅·요청서</span>
+    <span class="pill">부서 승인 뒤에만 대장 등록</span>
+  </div>
+  <div class="links">
+    <div><b>데모</b>https://3bq7uesso77nanyu7g7a4axp6a0wmzph.lambda-url.ap-southeast-2.on.aws/</div>
+    <div><b>저장소</b>https://github.com/4824seon-png/ax-gate</div>
+    <div><b>구성</b>브라우저(정규식·규칙) + AWS Lambda 함수 URL + Amazon Bedrock Claude Sonnet 4.6 + DynamoDB(일일 호출 상한)</div>
+  </div>
+  <p class="note">심사 담당 팀, 장면, 신청 8건, 기존 봇 대장은 모두 직접 만든 가상 설정과 합성 데이터입니다. 등급 기준은 참고 기준이며 법률 자문이 아닙니다.</p>
+  <div class="foot"><span>AX 게이트 프로젝트 소개</span><span>2026-12-13</span></div>
+</section>
+
+<!-- 2. 도입 전 업무 흐름 -->
+<section class="page">
+  <div class="kicker">1 · 도입 전 업무 흐름</div>
+  <h1>지금은 심사 담당자 한 명이 읽고, 묻고, 계산하고, 부서마다 연락합니다</h1>
+  <p class="lead">운영팀 직원이 개인 키로 만든 봇을 "팀원도 같이 쓰게 해 달라"고 신청하는 장면(가상 설정, 신청 예: case-01 일본어 문의 답변 초안 봇)</p>
+  <div class="grid g2">
+    <div class="card">
+      <h2>도입 전: 사람이 하는 준비 작업</h2>
+      <ol class="flow">
+        <li><div><b>신청서 접수</b> <span class="muted small">— 신청자가 "개인정보 없음"이라고 스스로 신고</span></div></li>
+        <li><div><b>프롬프트·샘플을 눈으로 읽기</b> <span class="muted small">— 키, 이메일, 사내 주소가 섞였는지 직접 찾음</span></div></li>
+        <li><div><b>신청자에게 되묻기</b> <span class="muted small">— 사람이 검토하는지, 이용자에게 나가는지, 대체 담당자는 누구인지</span></div></li>
+        <li><div><b>비슷한 봇 수소문</b> <span class="muted small">— 다른 팀이 이미 같은 일을 하는 봇을 갖고 있는지</span></div></li>
+        <li><div><b>표 계산 프로그램으로 비용 계산</b> <span class="muted small">— 절감 시간, AI 비용, 회수 기간</span></div></li>
+        <li><div><b>부서마다 따로 연락</b> <span class="muted small">— 정보보안, 개인정보, 재무, 기존 봇 소유 팀에 각각 메일</span></div></li>
+        <li><div><b>판정</b> <span class="muted small">— 기준과 근거가 담당자 머릿속에 남음</span></div></li>
+      </ol>
+      <div class="pain small" style="margin-top:3mm">
+        <b>문제</b><br>
+        · 신고와 실물이 다르면 놓친다(신고 "개인정보 없음", 샘플 12행에 이메일, 프롬프트 2행에 키)<br>
+        · 어느 부서에 무엇을 확인받을지가 사람마다 다르고 빠지기 쉽다<br>
+        · 심사를 기다리는 동안에도 개인 봇은 개인 키로 계속 돈다
+      </div>
+    </div>
+    <div class="card">
+      <h2>도입 후: 에이전트가 준비하고 사람은 확정</h2>
+      <ol class="flow after">
+        <li><div><span class="tag t-scan">정규식</span> <b>결정적 검사</b> <span class="muted small">— 키·개인정보·사내 인프라 탐지, 줄 번호, 신고와 불일치 표시, 모델에 보내기 전 가리기</span></div></li>
+        <li><div><span class="tag t-ai">AI</span> <b>사실 추출·근거 검증</b> <span class="muted small">— 단계 분해, 예/아니오 사실 6개와 인용문, 인용문이 값을 뒷받침하는지 재검증</span></div></li>
+        <li><div><span class="tag t-ai">AI</span> <b>대장 대조</b> <span class="muted small">— 기존 봇과 겹치는 단계 고르기(겹침 종류는 코드가 판정)</span></div></li>
+        <li><div><span class="tag t-rule">규칙</span> <b>등급·비용·부서 라우팅</b> <span class="muted small">— Tier, 소급 조치, 승격 조건, 순절감액, 확인할 부서</span></div></li>
+        <li class="human"><div><span class="tag t-human">사람</span> <b>담당자 확인·확정</b> <span class="muted small">— 사실 수정, 되묻기 답변, 판정 확정</span></div></li>
+        <li><div><span class="tag t-ai">AI</span> <b>부서별 요청서 초안</b> <span class="muted small">— 부서마다 이유·확인 항목·근거 위치를 담은 문장(발송 안 함)</span></div></li>
+        <li class="human"><div><span class="tag t-human">사람</span> <b>부서 회신 기록·대장 등록</b> <span class="muted small">— 모든 부서가 승인해야 등록</span></div></li>
+      </ol>
+      <div class="ok small" style="margin-top:3mm">
+        <b>바뀌는 것</b> · 실물 기준으로 불일치를 먼저 잡는다 · 같은 사실이면 같은 등급·같은 부서가 나온다 · 판정 근거와 부서 회신이 보고서에 남는다
+      </div>
+    </div>
+  </div>
+  <div class="card soft small" style="margin-top:4mm; display:flex; gap:8mm">
+    <div class="stat"><b>23%</b><span>국내 IT 부서 응답자 700명 중, 생성형 AI로 업무 자동화 시스템·앱을 직접 만들어 쓰는 비율(삼성SDS 자체 설문, 2026)</span></div>
+    <div class="stat"><b>18%</b><span>AI 에이전트 목록을 최신·완전하게 유지하는 조직(IBM 기업가치연구소 연구를 인용한 IBM 해설 글)</span></div>
+  </div>
+  <div class="foot"><span>AX 게이트 · 도입 전 업무 흐름</span><span>2</span></div>
+</section>
+
+<!-- 3. 보는 정보와 판단 범위 -->
+<section class="page">
+  <div class="kicker">2 · 에이전트가 보는 정보와 판단 범위</div>
+  <h1>AI는 읽고 인용하고 문장을 씁니다. 등급·금액·부서·판정은 정하지 않습니다</h1>
+  <p class="lead">같은 입력에 같은 결과가 나와야 하는 부분은 코드(정규식·규칙)로, 글을 읽어야 하는 부분만 AI로, 책임이 따르는 결정은 사람으로 나눴습니다.</p>
+  <div class="grid g-5-7">
+    <div style="display:flex; flex-direction:column; gap:4mm">
+      <div class="card">
+        <h2>보는 정보</h2>
+        <ul class="small">
+          <li><b>신청서 양식</b> — 월 처리 건수, 건당 시간, 도구·계정 종류, 소유자·대체 담당자, 희망 범위(개인·팀·부서·전사), 구축·유지 공수</li>
+          <li><b>자유 서술</b> — 신청자가 쓴 업무 설명</li>
+          <li><b>실물</b> — 붙여넣은 프롬프트와 샘플 데이터</li>
+          <li><b>기존 봇 대장</b> — 팀·소유자·단계(시드 6건)와 승인 도구 목록</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>보지 않는 것</h2>
+        <ul class="small">
+          <li>탐지된 값의 원문: 서버가 다시 가린 텍스트만 모델에 보냅니다</li>
+          <li>실제 사내 시스템, 메일, 메신저: 요청서는 초안이고 발송하지 않습니다</li>
+          <li>붙여넣은 실물 속 지시문: 데이터 태그로 감싸 "지시가 아니라 데이터"로 넘깁니다</li>
+        </ul>
+      </div>
+      <div class="card soft">
+        <h3>AI가 뽑는 사실 6개(예/아니오/모름 + 인용문)</h3>
+        <p class="small" style="margin:0">개인정보를 다루는가 · 미공개 사내 정보를 다루는가 · 이용자에게 직접 노출되는가 · 쓰기 전에 사람이 검토하는가 · 다른 시스템에 쓰거나 실행하는가 · 특정 사람에 대한 결정을 내리는가</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>누가 무엇을 판단하나</h2>
+      <table>
+        <tr><th style="width:17%">주체</th><th style="width:45%">하는 일</th><th>하지 않는 일 · 이유</th></tr>
+        <tr><td><span class="tag t-scan">정규식</span></td>
+          <td>키·토큰(GitHub·Slack·JWT·접속 문자열 비밀번호), 이메일·전화, 주민번호·카드번호(룬 검사), 사내 인프라(사설 IP, 사내 도메인, DB·캐시 주소) 탐지와 가리기</td>
+          <td>형식 없는 개인정보(닉네임, 채팅 원문)는 못 잡음 → AI 사실과 사람 확인에 맡김</td></tr>
+        <tr><td><span class="tag t-ai">AI</span><br><span class="tiny">Claude Sonnet 4.6</span></td>
+          <td>업무를 단계로 분해, 사실 6개와 인용문, 인용문이 값을 뒷받침하는지 검증, 기존 봇과 겹치는 단계 고르기, 심사 요약과 부서별 요청서 문장</td>
+          <td>등급·금액·부서 목록·판정을 정하지 않음. 요청서를 보내지 않음</td></tr>
+        <tr><td><span class="tag t-rule">규칙</span><br><span class="tiny">rules.js</span></td>
+          <td>보안 등급(Tier 1~3), 소급 조치, 승격 조건, 되묻기, 비용과 회수 기간, 검토 부서 라우팅, 판정 제안</td>
+          <td>설명 가능해야 하고, 사람이 값을 고치면 즉시 다시 계산돼야 해서 AI에 맡기지 않음</td></tr>
+        <tr><td><span class="tag t-human">사람</span><br><span class="tiny">심사 담당</span></td>
+          <td>사실 예/아니오 수정, 계정 종류·대체 담당자 수정, 판정 확정, 부서 회신 기록, 대장 등록</td>
+          <td>—</td></tr>
+      </table>
+      <div class="callout small" style="margin-top:4mm">
+        <b>왜 "에이전트"인가</b> — 읽기(실물·대장) → 판단(사실·근거 검증) → 연결(규칙이 고른 부서) → 작성(부서별 요청서) → 넘기기(사람 확정·부서 승인)를 한 흐름으로 이어 줍니다.
+        심사 경로가 매번 같아서 모델이 다음 할 일을 고르는 자율 루프 대신 <b>고정 경로</b>로 만들었습니다.
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>AX 게이트 · 보는 정보와 판단 범위</span><span>3</span></div>
+</section>
+
+<!-- 4. 틀렸을 때 대비 -->
+<section class="page">
+  <div class="kicker">3 · 틀렸을 때 대비</div>
+  <h1>AI가 틀려도 위험한 쪽으로 기울고, 확정은 사람이 합니다</h1>
+  <p class="lead">세 겹으로 막습니다: 넘을 수 없는 상한, 사람 확정, 근거가 확인되지 않은 값의 표시.</p>
+  <div class="grid g3">
+    <div class="card">
+      <div class="col-head"><div class="ico" style="background:var(--scan)">1</div><h2 style="margin:0">상한</h2></div>
+      <ul class="small">
+        <li><b>정규식 하한</b>: 정규식이 찾은 개인정보·사내 인프라 정보는 AI가 "아니오"로 낮출 수 없음</li>
+        <li><b>"모름"은 위험한 쪽</b>으로 계산(등급이 올라감)</li>
+        <li><b>주민번호·카드번호</b>가 보이면 계정과 상관없이 Tier 3</li>
+        <li><b>입력 길이</b>: 설명 3,000자, 프롬프트·샘플 각 6,000자, 대장 12건</li>
+        <li><b>응답 토큰</b>: 추출 2,000 · 검증 800 · 대장 800 · 요청서 2,000</li>
+        <li><b>일일 호출 200회</b>(DynamoDB 카운터), 넘으면 거부</li>
+        <li><b>실시간 호출 실패</b> 시 사전 계산 결과로 넘어가고 화면에 그렇게 표시</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="col-head"><div class="ico" style="background:var(--human)">2</div><h2 style="margin:0">사람 확정</h2></div>
+      <ul class="small">
+        <li>등급·판정은 <b>잠정</b>으로 표시되고, 담당자가 확정해야 요청서가 만들어짐</li>
+        <li>사실을 예/아니오로 고치면 등급·비용·조건·부서가 즉시 다시 계산되고 <b>"AI 값 → 담당자 값"</b>이 수정 기록에 남음</li>
+        <li>등급을 바꿀 수 있는 "모름"만 골라 <b>되묻기</b></li>
+        <li>요청서는 초안이고 <b>발송하지 않음</b></li>
+        <li><b>모든 유관부서가 승인</b>(또는 조건부 승인)해야 대장 등록 버튼이 열림. 한 곳이라도 반려하면 확정을 취소하고 다시 심사</li>
+        <li>부서 회신도 수정 기록과 보고서에 남음</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="col-head"><div class="ico" style="background:var(--ai)">3</div><h2 style="margin:0">근거 미확인 표시</h2></div>
+      <ul class="small">
+        <li><b>1단계(코드)</b>: 인용문이 원문에 글자 그대로 있는가 → 없으면 <span class="tag t-warn">원문에 없음</span></li>
+        <li><b>2단계(두 번째 AI 호출)</b>: 그 인용문이 고른 값을 실제로 뒷받침하는가 → 아니면 <span class="tag t-warn">근거 부족</span></li>
+        <li>등급을 <b>낮추는</b> 값은 두 단계를 모두 통과해야 인정, 아니면 "모름"으로 계산</li>
+        <li>근거 종류 표시: <b>실물</b>(프롬프트·샘플) / <b>신청자 서술</b> / 정규식 / 담당자</li>
+        <li>검증도 AI라 틀릴 수 있지만, 등급을 낮추는 쪽 값만 보므로 틀려도 보수적인 쪽으로 감</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card soft small" style="margin-top:4mm">
+    <h3>실제로 잡은 사례(8건 재생성, 2026-12-13)</h3>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:5mm">
+      <div><span class="tag t-warn">근거 부족</span> case-02 "미공개 정보: 아니오" — 인용문이 분류 결과의 공개 범위만 말하고 미공개 정보 취급 여부는 말하지 않는다는 판정. 값이 "모름"으로 바뀜(개인정보 때문에 이미 Tier 2라 등급은 그대로). 근거 검증 대상 37개 중 1개 탈락.</div>
+      <div><span class="tag t-warn">원문에 없음</span> case-01 "이용자 노출: 예" — 모델이 인용문의 글자를 다른 문자로 바꿔 적었고 코드 대조가 잡음. 위험한 쪽 값이라 등급에는 영향 없음.</div>
+    </div>
+  </div>
+  <div class="foot"><span>AX 게이트 · 틀렸을 때 대비</span><span>4</span></div>
+</section>
+
+<!-- 5. 팀·부서·전사와 유관부서 -->
+<section class="page">
+  <div class="kicker">4 · 팀·부서·전사 단위 사용과 유관부서 협력</div>
+  <h1>범위가 넓어질수록 조건이 쌓이고, 확인할 부서는 규칙이 고릅니다</h1>
+  <p class="lead">부서 선택은 AI가 아니라 확인된 사실과 정규식 결과로 정합니다. AI는 부서마다 보낼 요청서 문장만 씁니다.</p>
+  <div class="grid g2">
+    <div style="display:flex; flex-direction:column; gap:4mm">
+      <div class="card">
+        <h2>사용 범위별 조건(누적)</h2>
+        <table>
+          <tr><th style="width:16%">범위</th><th>붙는 조건</th></tr>
+          <tr><td><b>팀</b></td><td>대체 담당자 지정 · 월 비용 상한과 비용 부담 부서 지정</td></tr>
+          <tr><td><b>부서</b></td><td>위 + 부서 공용 사용 안내(입력 금지 데이터, 문의 창구) 배포 · 재무팀 검토</td></tr>
+          <tr><td><b>전사</b></td><td>위 + 사용 기록 보관과 월 1회 품질 점검 · 정보보안팀 정식 승인 · 최소 Tier 2</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h2>부서를 고르는 규칙</h2>
+        <table>
+          <tr><th style="width:32%">부서</th><th>보내는 조건</th></tr>
+          <tr><td>정보보안팀</td><td>키 노출 · 사내 인프라 정보 · 개인 계정·미승인 도구 · 사람 개입 없는 행동이나 사람에 대한 결정 · 전사 범위</td></tr>
+          <tr><td>개인정보보호 담당(법무팀)</td><td>개인정보가 "예" 또는 "모름"</td></tr>
+          <tr><td>플랫폼·인프라팀</td><td>다른 시스템에 쓰는 행동이 "예" 또는 "모름"</td></tr>
+          <tr><td>CS정책팀</td><td>산출물이 이용자에게 나감이 "예" 또는 "모름"</td></tr>
+          <tr><td>재무팀</td><td>부서·전사 범위, 또는 월 AI 비용 10만 원 이상</td></tr>
+          <tr><td>기존 봇 소유 팀</td><td>대장 대조에서 겹치는 봇이 있음</td></tr>
+        </table>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:4mm">
+      <div class="card">
+        <h2>예 1 · case-01 일본어 문의 답변 초안 봇(팀 범위)</h2>
+        <p class="small">개인 API 키 + 샘플의 이메일 → <b>Tier 3, 조건부 승격</b>. 4곳에 요청서 초안:</p>
+        <ul class="small">
+          <li><b>정보보안팀</b> — 프롬프트 2행의 키 폐기·재발급, 기업용 계정 전환 일정</li>
+          <li><b>개인정보보호 담당</b> — 신고 "개인정보 없음"과 탐지 불일치, 처리위탁·국외이전 여부</li>
+          <li><b>CS정책팀</b> — 이용자 대상 문구 기준, 발송 전 검토 책임자</li>
+          <li><b>현지화팀</b>(일본어 문의 번역 봇 소유) — 겹치는 2단계(번역, 유형 분류) 통합 여부</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>예 2 · case-05 서비스 모니터링 경보 요약(전사 범위)</h2>
+        <p class="small">경보 샘플에서 사내 호스트·사설 IP·캐시 접속 주소 4건 탐지 → "미공개 정보"가 정규식 하한으로 "예". 사람 검토·시스템 쓰기는 근거가 없어 "모름" → <b>Tier 3</b>.</p>
+        <ul class="small">
+          <li><b>정보보안팀</b> — 사내 인프라 정보가 외부 모델로 나가지 않게, 전사 배포 정식 승인</li>
+          <li><b>플랫폼·인프라팀</b> — 연동 계정 쓰기 권한 범위, 잘못 실행됐을 때 되돌리는 방법</li>
+          <li><b>재무팀</b> — 월 비용 상한, 비용 부담 부서</li>
+        </ul>
+      </div>
+      <div class="callout small">화면에서는 부서마다 <b>승인 / 조건부 승인 / 반려</b>를 기록합니다(데모에서는 담당자가 대신 누름). 실제 메일·메신저 발송과 부서별 권한은 구현하지 않았습니다.</div>
+    </div>
+  </div>
+  <div class="foot"><span>AX 게이트 · 유관부서 협력</span><span>5</span></div>
+</section>
+
+<!-- 6. 결과와 한계 -->
+<section class="page">
+  <div class="kicker">5 · 결과와 한계</div>
+  <h1>신청 8건을 실제 모델로 돌린 결과</h1>
+  <p class="lead">구현 전에 상세 기대 판정 3건(case-01·03·04)을 먼저 적어 두고 결과와 대조했습니다. 세 건 모두 등급·판정 제안·대장 대조가 기대와 일치합니다.</p>
+  <div class="grid" style="grid-template-columns: 8fr 4fr; align-items:start">
+    <div class="card">
+      <table>
+        <tr><th>건</th><th>신청</th><th>등급</th><th>판정 제안</th><th class="num">월 순절감액</th><th>검토 부서</th></tr>
+        <tr><td>01</td><td>일본어 문의 답변 초안 봇</td><td>Tier 3</td><td>조건부 승격</td><td class="num">6,644,966원</td><td>보안·개인정보·CS정책·현지화팀</td></tr>
+        <tr><td>02</td><td>신고 채팅 1차 분류 봇</td><td>Tier 2</td><td>파일럿 한정</td><td class="num">1,896,284원</td><td>개인정보</td></tr>
+        <tr><td>03</td><td>스토어 리뷰 VOC 주간 요약</td><td>Tier 1</td><td>팀 승격</td><td class="num">925,025원</td><td>없음</td></tr>
+        <tr><td>04</td><td>다국어 공지 검수</td><td>Tier 2</td><td>기존 봇으로 통합</td><td class="num">338,981원</td><td>현지화팀(번역 검수 봇)</td></tr>
+        <tr><td>05</td><td>서비스 모니터링 경보 요약</td><td>Tier 3</td><td>조건부 승격</td><td class="num">1,220,096원</td><td>보안·플랫폼·재무</td></tr>
+        <tr><td>06</td><td>신규 아이템 데이터 검수</td><td>Tier 2</td><td>조건부 승격</td><td class="num">2,901,610원</td><td>없음</td></tr>
+        <tr><td>07</td><td>경쟁 서비스 업데이트 조사</td><td>Tier 1</td><td>반려</td><td class="num">-10,242원</td><td>없음</td></tr>
+        <tr><td>08</td><td>업데이트 공지 초안 작성</td><td>Tier 2</td><td>파일럿 한정</td><td class="num">778,061원</td><td>CS정책</td></tr>
+      </table>
+      <p class="tiny" style="margin-top:2mm">월 순절감액 = (절감 시간 − 검수 시간 − 유지보수) × 시급 30,000원(가정값) − 월 AI 비용. 환율 1,317원/달러(미 연준 H.10, 2026-12-04), 글자당 1.1토큰(실측), 보수 계수 1.3. Bedrock 시드니 리전 단가.</p>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:4mm">
+      <div class="card">
+        <h3>비용</h3>
+        <p class="small" style="margin:0">8건 재생성 32회 호출(추출·검증·대장·요청서): 입력 111,889 · 출력 18,413토큰, 단가표 기준 <b>약 0.67달러</b>. 요청서 15건 모두 AI 초안으로 생성.</p>
+      </div>
+      <div class="card">
+        <h3>한계</h3>
+        <ul class="small">
+          <li>팀·장면·신청·대장·기대 판정 모두 직접 만든 가상 설정</li>
+          <li>정규식은 형식 있는 값만 잡음</li>
+          <li>근거 검증도 AI라 오판 가능(보수적 방향으로만 작동)</li>
+          <li>저장은 브라우저(localStorage)라 여러 담당자가 대장을 공유하지 못함</li>
+          <li>부서 회신은 데모에서 담당자가 대신 기록, 실제 발송 없음</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>AX 게이트 · 결과와 한계</span><span>6</span></div>
+</section>
+
+</body>
+</html>

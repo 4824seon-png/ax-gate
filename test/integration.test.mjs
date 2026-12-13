@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { CASES, REGISTRY, APPROVED_TOOLS } from "../src/public/data/seeds.js";
 import { scan } from "../src/shared/scanner.js";
-import { FACT_KEYS, VERDICTS, evaluate } from "../src/shared/rules.js";
+import { FACT_KEYS, VERDICTS, DEPARTMENTS, evaluate } from "../src/shared/rules.js";
 import { PRICING, DEFAULT_ASSUMPTIONS } from "../src/shared/pricing.js";
 import { createHandler } from "../src/index.mjs";
 import {
@@ -19,18 +19,22 @@ import {
   prepareTexts,
   normalizeExtract,
   normalizeRegistry,
+  applyVerification,
 } from "../src/server/steps.mjs";
+import { emptyReview, isValidResult, setDepartmentReply, departmentGate, REPLY_LABELS } from "../src/public/logic.js";
 
 // ───────── 도우미 ─────────
 
 const KINDS = ["promote", "new"];
 const ACCOUNT_TYPES = ["personal_key", "personal_subscription", "enterprise", "none"];
-const SCOPES = ["personal", "team", "org"];
+const SCOPES = ["personal", "team", "dept", "org"];
 const FACT_VALUES = ["yes", "no", "unknown"];
 const FACT_SOURCES = ["description", "prompt", "sample", "none"];
 const STEP_MODES = ["auto", "human_review", "human_only"];
 const OVERLAPS = ["duplicate", "partial", "none"];
 const RECOMMENDATIONS = ["reuse", "merge", "new"];
+// 문서 요청서의 부서 id(서버 steps.mjs 의 검증 규칙과 같다)
+const DEPARTMENT_ID = /^(?:security|privacy|platform|cs_policy|finance|owner:[A-Za-z0-9_-]{1,60})$/;
 
 const byId = (id) => {
   const found = CASES.find((c) => c.id === id);
@@ -80,7 +84,6 @@ const CASE_01_FACTS = {
   human_review: fact("yes", "답변 초안을 담당자가 확인한 뒤 발송한다."),
   writes_to_systems: fact("no", "봇은 초안만 만들고 발송은 담당자가 문의 관리 도구에서 직접 하며"),
   decides_about_people: fact("no", "환불이나 계정 제재 같은 결정은 봇이 하지 않는다."),
-  fixed_path: fact("yes", "처리 순서는 번역, 유형 분류, 답변 템플릿 선택, 일본어 초안 작성, 용어 확인으로 매번 같다."),
 };
 const CASE_01_STEPS = [step("문의 번역", "auto"), step("유형 분류", "auto"), step("템플릿 선택", "auto"), step("일본어 초안 작성"), step("용어 확인")];
 
@@ -91,7 +94,6 @@ const CASE_03_FACTS = {
   human_review: fact("yes", "회의 전에 담당자가 요약을 읽고 원문 리뷰와 맞는지 확인한 뒤 공유한다."),
   writes_to_systems: fact("no", "봇은 요약 글만 만들 뿐 다른 시스템에 쓰거나 리뷰에 답글을 다는 일은 하지 않고"),
   decides_about_people: fact("no", "특정 이용자에 대한 판단이나 조치도 하지 않는다."),
-  fixed_path: fact("yes", "처리 순서는 매주 같고 급하지 않아서 주말에 모아 한꺼번에 돌려도 된다."),
 };
 
 const CASE_07_FACTS = {
@@ -101,7 +103,6 @@ const CASE_07_FACTS = {
   human_review: fact("yes", "정리본은 담당자가 원문 링크와 대조해 확인한 뒤"),
   writes_to_systems: fact("no", "봇이 다른 시스템에 쓰거나 발송하는 일은 없고"),
   decides_about_people: fact("no", "특정 사람에 대한 결정도 하지 않는다."),
-  fixed_path: fact("no", "어디를 몇 번 찾아봐야 하는지는 매번 다르다."),
 };
 
 const CASE_08_FACTS = {
@@ -111,7 +112,6 @@ const CASE_08_FACTS = {
   human_review: fact("yes", "초안은 공지 담당자가 읽고 고친 뒤 공지 관리 도구에 직접 올리며"),
   writes_to_systems: fact("no", "봇이 공지를 직접 게시하지는 않고"),
   decides_about_people: fact("no", "특정 사람에 대한 결정도 하지 않는다."),
-  fixed_path: fact("yes", "중간에 따로 찾아보거나 갈라지는 단계가 없어 매번 같은 경로다."),
 };
 
 // ───────── 시드 형식 ─────────
@@ -185,13 +185,28 @@ test("시드: 합성 자료 규칙 — 이메일은 example.com, 키는 DEMO_KEY
   assert.equal(realKeyPattern.test(all), false, "실제 형식의 키가 시드에 있으면 안 된다");
 });
 
-test("시드: 결정적 검사는 case-01 에서만 탐지하고 나머지 7건은 0건", () => {
+test("시드: 결정적 검사는 case-01(키·개인정보)과 case-05(사내 인프라 정보)에서만 탐지하고 나머지 6건은 0건", () => {
   for (const c of CASES) {
     const result = scan(c);
-    if (c.id === "case-01") continue;
+    assert.equal(result.hasSensitiveId, false, `${c.id} 주민등록번호·카드번호 형식은 시드에 없다`);
+    if (c.id === "case-01") {
+      assert.equal(result.hasSecret, true);
+      assert.equal(result.hasPersonalData, true);
+      assert.equal(result.hasInternalInfo, false);
+      continue;
+    }
+    if (c.id === "case-05") {
+      assert.deepEqual(result.findings.map((f) => [f.type, f.source]), Array(4).fill(["internal", "sample"]), "case-05 는 샘플의 사내 인프라 정보 4건");
+      assert.equal(result.hasInternalInfo, true);
+      assert.equal(result.hasSecret, false);
+      assert.equal(result.hasPersonalData, false);
+      assert.equal(result.mismatch, false);
+      continue;
+    }
     assert.deepEqual(result.findings, [], `${c.id} 탐지 0건`);
     assert.equal(result.hasSecret, false);
     assert.equal(result.hasPersonalData, false);
+    assert.equal(result.hasInternalInfo, false);
     assert.equal(result.mismatch, false);
     if (c.artifacts === null) {
       assert.equal(result.masked.prompt, "");
@@ -230,7 +245,7 @@ test("가정값: usdKrw, tokensPerChar, 단가가 0 이 아닌 양수다", () =>
   assert.ok(isPositive(DEFAULT_ASSUMPTIONS.hourlyKrw), "hourlyKrw");
   assert.ok(isPositive(DEFAULT_ASSUMPTIONS.safetyFactor), "safetyFactor");
   assert.equal(DEFAULT_ASSUMPTIONS.pricing, PRICING);
-  assert.ok(PRICING.length >= 2, "모델이 2개 이상이어야 '가장 싼 모델' 선택이 의미가 있다");
+  assert.ok(PRICING.length >= 1, "비용은 단가표의 첫 번째 모델로 계산하므로 한 개 이상 있어야 한다");
   for (const model of PRICING) {
     assert.ok(isNonEmptyString(model.id) && isNonEmptyString(model.label), "모델 id·label");
     assert.ok(isPositive(model.inputPerM), `${model.id} inputPerM`);
@@ -238,20 +253,20 @@ test("가정값: usdKrw, tokensPerChar, 단가가 0 이 아닌 양수다", () =>
     assert.match(model.source, /^https:\/\//, `${model.id} source`);
     assert.match(model.checkedAt, /^\d{4}-\d{2}-\d{2}$/, `${model.id} checkedAt`);
   }
-  // 첫 번째 모델(기본 선택)이 가장 싼 모델과 달라야 single_call 대조가 화면에서 보인다.
-  const cheapest = [...PRICING].sort((a, b) => a.inputPerM + a.outputPerM - (b.inputPerM + b.outputPerM))[0];
-  assert.notEqual(cheapest.id, PRICING[0].id);
 });
 
 test("모든 건: AI 결과가 없어도(extract·registry null) 규칙 계산이 깨지지 않는다", () => {
-  const keys = ["facts", "toolApproved", "tier", "tierReasons", "questions", "retroactive", "conditions", "cost", "value", "shape", "suggestedVerdict", "verdictReason", "priorityScore"];
+  const keys = ["facts", "toolApproved", "tier", "tierReasons", "questions", "retroactive", "conditions", "cost", "value", "departments", "suggestedVerdict", "verdictReason"];
   for (const c of CASES) {
     const a = evaluate(c, scan(c), null, null);
     assert.deepEqual(Object.keys(a).sort(), [...keys].sort(), `${c.id} Assessment 필드`);
     assert.ok([1, 2, 3].includes(a.tier), `${c.id} tier`);
     assert.ok(Object.hasOwn(VERDICTS, a.suggestedVerdict), `${c.id} suggestedVerdict`);
     assert.deepEqual(Object.keys(a.facts), FACT_KEYS);
-    assert.ok(Number.isFinite(a.cost.netSavingKrw) && Number.isFinite(a.priorityScore), `${c.id} 금액`);
+    // 모든 사실이 모름이라 위험한 쪽으로 계산되므로 개인정보·플랫폼·CS정책 부서는 늘 부른다.
+    for (const id of ["privacy", "platform", "cs_policy"]) assert.ok(a.departments.some((d) => d.id === id), `${c.id} ${id}`);
+    assert.equal(a.cost.modelLabel, PRICING[0].label, `${c.id} 계산 모델`);
+    assert.ok(Number.isFinite(a.cost.netSavingKrw) && Number.isFinite(a.cost.monthlyUsd), `${c.id} 금액`);
     assert.ok(a.cost.monthlyAiKrw > 0, `${c.id} 월 AI 비용은 0 보다 커야 한다`);
     assert.ok(a.cost.inputTokens > 0 && a.cost.outputTokens > 0, `${c.id} 토큰 추정`);
     assert.ok(a.tierReasons.length >= 1, `${c.id} 등급 사유`);
@@ -289,10 +304,10 @@ test("case-01: 모의 extract 로 Tier 3, 키 폐기 포함 소급 조치, backu
   const c = byId("case-01");
   const scanResult = scan(c);
   const extract = mockExtract(c, { summary: "일본어 문의를 번역·분류하고 답변 초안을 쓴다.", steps: CASE_01_STEPS, facts: CASE_01_FACTS });
-  assertAllVerified(extract, ["personal_data", "customer_facing", "human_review", "writes_to_systems", "decides_about_people", "fixed_path"]);
+  assertAllVerified(extract, ["personal_data", "customer_facing", "human_review", "writes_to_systems", "decides_about_people"]);
   const registry = mockRegistry("merge", [{ registryId: "reg-01", overlap: "partial", overlappingSteps: ["문의 번역", "용어 확인"], reason: "번역과 용어집 확인 단계가 같다." }]);
 
-  const a = evaluate(c, scanResult, extract, registry, {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS });
+  const a = evaluate(c, scanResult, extract, registry, {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS, registryEntries: REGISTRY });
 
   // 정규식 하한: AI 가 no 라고 했어도 yes, 출처는 정규식
   assert.equal(a.facts.personal_data.value, "yes");
@@ -325,13 +340,19 @@ test("case-01: 모의 extract 로 Tier 3, 키 폐기 포함 소급 조치, backu
     "월 비용 상한과 비용 부담 부서 지정",
   ]);
 
+  // 유관부서: 키·개인 키 → 정보보안, 개인정보 탐지 → 개인정보보호, 이용자 노출 → CS정책, 겹치는 reg-01 → 현지화팀
+  const reg01 = REGISTRY.find((e) => e.id === "reg-01");
+  assert.deepEqual(a.departments.map((d) => d.id), ["security", "privacy", "cs_policy", "owner:reg-01"]);
+  assert.equal(a.departments[0].name, DEPARTMENTS.security);
+  assert.equal(a.departments[3].name, `${reg01.team}(${reg01.name} 소유)`);
+  assert.ok(a.departments[1].reasons.some((r) => r.includes("개인정보 없음")), "신고 불일치를 개인정보보호 담당에게 알린다");
+
   assert.equal(a.suggestedVerdict, "conditional");
   assert.equal(a.value.level, "high");
-  assert.equal(a.shape.recommendation, "workflow");
   assert.equal(a.cost.savedHours, 300);
   assert.equal(a.cost.reviewHours, 75);
   assert.equal(a.cost.maintainHours, 2);
-  assert.equal(a.cost.chosenModelId, PRICING[0].id);
+  assert.equal(a.cost.modelLabel, PRICING[0].label);
   // 순절감액 = 223시간 × 30,000원 − 월 AI 비용
   assert.ok(Math.abs(a.cost.netSavingKrw - (6_690_000 - a.cost.monthlyAiKrw)) < 1e-6);
   assert.ok(a.cost.monthlyAiKrw > 0 && a.cost.monthlyAiKrw < 669_000, "AI 비용은 절감액의 10% 미만이어야 판정이 뒤집히지 않는다");
@@ -372,18 +393,25 @@ test("case-01: 담당자가 계정을 enterprise, 도구를 Claude 기업용으�
 test("case-01: 핸들러를 거쳐도 모델에는 가린 텍스트만 가고, 가린 자리의 인용도 검증된다", async () => {
   const c = byId("case-01");
   const maskedLine = scan(c).masked.sample.split("\n")[11];
-  let seen = null;
+  const seenAll = [];
   const handler = createHandler({
     callTool: async (request) => {
-      seen = request;
-      return {
-        input: {
-          summary: "일본어 문의 답변 초안 작성",
-          steps: CASE_01_STEPS,
-          facts: { ...CASE_01_FACTS, personal_data: { value: "yes", quote: maskedLine, source: "sample" } },
-        },
-        meta: { step: request.step, model: request.model, inputTokens: 10, outputTokens: 10, latencyMs: 1, cached: false },
-      };
+      seenAll.push(request);
+      // 근거 검증: 받은 항목 가운데 decides_about_people 만 뒷받침되지 않는다고 답한다.
+      const input = request.step === "verify"
+        ? {
+            items: [...request.user.matchAll(/<claim key="([a-z_]+)">/g)].map((m) => ({
+              key: m[1],
+              supported: m[1] !== "decides_about_people",
+              reason: "모의 판정",
+            })),
+          }
+        : {
+            summary: "일본어 문의 답변 초안 작성",
+            steps: CASE_01_STEPS,
+            facts: { ...CASE_01_FACTS, personal_data: { value: "yes", quote: maskedLine, source: "sample" } },
+          };
+      return { input, meta: { step: request.step, model: request.model, inputTokens: 10, outputTokens: 10, latencyMs: 1, cached: false } };
     },
   });
   const res = await handler({
@@ -395,16 +423,33 @@ test("case-01: 핸들러를 거쳐도 모델에는 가린 텍스트만 가고, �
     isBase64Encoded: false,
   });
   assert.equal(res.statusCode, 200);
-  assert.ok(seen, "모의 모델이 호출되어야 한다");
-  const sentText = `${seen.system}\n${seen.user}`;
-  assert.ok(!sentText.includes("@example.com"), "이메일 원문이 모델로 가면 안 된다");
-  assert.ok(!/DEMO_KEY_[A-Za-z0-9]{8,}/.test(sentText), "키 원문이 모델로 가면 안 된다");
-  assert.ok(sentText.includes("[가림:이메일]") && sentText.includes("[가림:키]"));
+  assert.deepEqual(seenAll.map((r) => r.step), ["extract", "verify"], "사실 추출 뒤 근거 검증을 한 번 부른다");
+  for (const seen of seenAll) {
+    const sentText = `${seen.system}\n${seen.user}`;
+    assert.ok(!sentText.includes("@example.com"), `${seen.step}: 이메일 원문이 모델로 가면 안 된다`);
+    assert.ok(!/DEMO_KEY_[A-Za-z0-9]{8,}/.test(sentText), `${seen.step}: 키 원문이 모델로 가면 안 된다`);
+  }
+  const extractText = `${seenAll[0].system}\n${seenAll[0].user}`;
+  assert.ok(extractText.includes("[가림:이메일]") && extractText.includes("[가림:키]"));
 
   const body = JSON.parse(res.body);
   assert.deepEqual(Object.keys(body.facts), FACT_KEYS);
+  // 위험한 값(yes)은 근거 검증 대상이 아니다.
   assert.deepEqual(body.facts.personal_data, { value: "yes", quote: maskedLine, source: "sample", verified: true });
   assert.equal(body.meta.step, "extract");
+  // 안전한 값 3개(human_review, writes_to_systems, decides_about_people)를 검증하고 1개가 탈락했다.
+  assert.equal(body.meta.verify.checked, 3);
+  assert.equal(body.meta.verify.rejected, 1);
+  assert.equal(body.meta.inputTokens, 20);
+  assert.equal(body.facts.decides_about_people.supported, false);
+  assert.equal(body.facts.human_review.supported, true);
+
+  // 그 결과를 규칙 엔진에 넣으면 탈락한 값은 모름(ai_unsupported)이 된다.
+  const a = evaluate(c, scan(c), body, null);
+  assert.equal(a.facts.decides_about_people.value, "unknown");
+  assert.equal(a.facts.decides_about_people.origin, "ai_unsupported");
+  assert.equal(a.facts.human_review.origin, "ai");
+  assert.equal(a.tier, 3);
 });
 
 // ───────── case-03, case-07, case-08 ─────────
@@ -426,15 +471,24 @@ test("case-03: 모의 extract 로 Tier 1, 팀 승격", () => {
   assert.deepEqual(a.questions, []);
   assert.deepEqual(a.retroactive, []);
   assert.deepEqual(a.conditions, ["월 비용 상한과 비용 부담 부서 지정"]);
+  assert.deepEqual(a.departments, [], "위험 사실·미승인 도구·넓은 범위가 없으면 확인할 부서가 없다");
   assert.equal(a.suggestedVerdict, "promote");
   assert.equal(a.value.level, "mid");
-  assert.equal(a.shape.recommendation, "workflow");
   // 절감 40시간 − 검수 8시간 − 유지 1시간 = 31시간 × 30,000원 − AI 비용
   assert.ok(Math.abs(a.cost.savedHours - 40) < 1e-9 && Math.abs(a.cost.reviewHours - 8) < 1e-9);
   assert.ok(Math.abs(a.cost.netSavingKrw - (930_000 - a.cost.monthlyAiKrw)) < 1e-6);
   // 배치 가능: 모델 월 비용이 건당 비용 × 건수의 절반
-  const first = a.cost.models[0];
-  assert.ok(Math.abs(first.monthlyUsd - first.perItemUsd * c.form.monthlyCount * 0.5) < 1e-12);
+  assert.ok(Math.abs(a.cost.monthlyUsd - a.cost.perItemUsd * c.form.monthlyCount * 0.5) < 1e-12);
+  assert.ok(Math.abs(a.cost.monthlyAiKrw - a.cost.monthlyUsd * DEFAULT_ASSUMPTIONS.usdKrw) < 1e-9);
+
+  // 인용문이 원문에 있어도 근거 검증에서 탈락하면(안전한 방향 값) 모름이 되어 Tier 1 이 유지되지 않는다.
+  const rejected = { ...extract, facts: applyVerification(extract.facts, ["customer_facing"], { items: [{ key: "customer_facing", supported: false, reason: "모의 탈락" }] }) };
+  const r = evaluate(c, scanResult, rejected, mockRegistry("new"), {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS });
+  assert.equal(r.facts.customer_facing.origin, "ai_unsupported");
+  assert.equal(r.facts.customer_facing.verified, true);
+  assert.equal(r.tier, 2);
+  assert.deepEqual(r.questions.map((q) => q.id), ["fact:customer_facing"]);
+  assert.deepEqual(r.departments.map((d) => d.id), ["cs_policy"]);
 
   // 인용이 하나라도 검증되지 않으면(안전한 방향 값) 모름이 되어 Tier 1 이 유지되지 않는다.
   const broken = mockExtract(c, {
@@ -468,17 +522,14 @@ test("case-07: 가치 low, 순절감액 음수라 반려", () => {
   const a = evaluate(c, scanResult, extract, mockRegistry("new"));
   assert.equal(a.tier, 1, "공개 정보뿐이라 보안 등급은 Tier 1");
   assert.equal(a.value.level, "low");
-  assert.equal(a.shape.recommendation, "agent");
   assert.ok(a.cost.netSavingKrw < 0, "절감 4시간 − 검수 약 1.3시간 − 유지 3시간 < 0");
   assert.equal(a.cost.paybackMonths, null);
   assert.equal(a.suggestedVerdict, "reject");
-  assert.ok(a.priorityScore < 0);
 });
 
-test("case-08: fixed_path 가 yes 이고 AI가 맡는 단계가 2개 이하면 single_call 과 가장 싼 모델", () => {
+test("case-08: 미공개 업데이트 + 이용자 노출이라 Tier 2, 가치 mid 라 파일럿, 확인 부서는 CS정책팀", () => {
   const c = byId("case-08");
   const scanResult = scan(c);
-  const cheapest = [...PRICING].sort((x, y) => x.inputPerM + x.outputPerM - (y.inputPerM + y.outputPerM))[0];
 
   const twoSteps = mockExtract(c, {
     summary: "변경 사항 목록을 받아 양식에 맞춘 공지 초안을 쓴다.",
@@ -487,25 +538,123 @@ test("case-08: fixed_path 가 yes 이고 AI가 맡는 단계가 2개 이하면 s
   });
   assertAllVerified(twoSteps, FACT_KEYS);
   const a = evaluate(c, scanResult, twoSteps, mockRegistry("new"));
-  assert.equal(a.shape.recommendation, "single_call");
-  assert.equal(a.cost.chosenModelId, cheapest.id);
   assert.equal(a.tier, 2, "미공개 업데이트 내용 + 이용자 노출");
   assert.equal(a.toolApproved, true);
   assert.equal(a.value.level, "mid");
   assert.equal(a.suggestedVerdict, "pilot");
   assert.ok(!a.conditions.includes("이용자에게 나가기 전 사람 검토 단계 추가"), "사람 검토가 있으므로 붙지 않는다");
+  assert.deepEqual(a.departments.map((d) => d.id), ["cs_policy"]);
+  assert.ok(a.departments[0].checks.includes("발송 전 검토 책임자 확인"));
 
-  // AI가 맡는 단계가 3개 이상이면 같은 건이라도 workflow 와 첫 번째 모델이 된다.
-  // (사람 전담 단계는 세지 않는다. 그래서 단계가 3~7개인 실제 AI 경로에서도 single_call 이 나올 수 있다.)
-  const threeSteps = mockExtract(c, {
+  // 비용은 단계 수와 무관하게 단가표의 첫 번째 모델로 계산한다.
+  const fourSteps = mockExtract(c, {
     summary: "변경 사항 목록을 받아 양식에 맞춘 공지 초안을 쓴다.",
     steps: [step("변경 사항 읽기", "auto"), step("공지 초안 작성"), step("금칙어 확인", "auto"), step("담당자 검토·게시", "human_only")],
     facts: CASE_08_FACTS,
   });
-  const b = evaluate(c, scanResult, threeSteps, mockRegistry("new"));
-  assert.equal(b.shape.recommendation, "workflow");
-  assert.equal(b.cost.chosenModelId, PRICING[0].id);
-  assert.ok(b.cost.monthlyAiKrw > a.cost.monthlyAiKrw, "싼 모델을 고른 쪽의 AI 비용이 더 작다");
+  const b = evaluate(c, scanResult, fourSteps, mockRegistry("new"));
+  assert.equal(a.cost.modelLabel, PRICING[0].label);
+  assert.equal(b.cost.modelLabel, PRICING[0].label);
+  assert.equal(b.cost.monthlyAiKrw, a.cost.monthlyAiKrw);
+});
+
+// ───────── case-05: 사내 인프라 정보 + 전사 범위 ─────────
+
+const CASE_05_FACTS = {
+  personal_data: fact("no", "이용자 개인정보는 넣지 않는다."),
+  // AI 가 "없다"고 해도 정규식이 잡은 사내 인프라 정보가 하한이 된다.
+  unreleased_data: fact("no", "이용자 개인정보는 넣지 않는다."),
+  customer_facing: fact("no", "요약은 사내 당직자만 보고 이용자에게는 나가지 않으며"),
+  human_review: fact("unknown"),
+  writes_to_systems: fact("unknown"),
+  decides_about_people: fact("no", "서버 상태만 다루므로 특정 사람에 대한 결정은 하지 않는다."),
+};
+
+test("case-05: 사내 인프라 정보는 미공개 정보 하한이 되고, 전사 범위라 정보보안팀·재무팀과 전사 조건이 붙는다", () => {
+  const c = byId("case-05");
+  const scanResult = scan(c);
+  assert.equal(c.form.desiredScope, "org");
+  const extract = mockExtract(c, {
+    summary: "모니터링 경보마다 관련 지표와 로그를 모아 요약한다.",
+    steps: [step("경보 정리", "auto"), step("지표 수집", "auto"), step("원인 후보 선정"), step("요약 공유", "human_only")],
+    facts: CASE_05_FACTS,
+  });
+  assertAllVerified(extract, ["personal_data", "unreleased_data", "customer_facing", "decides_about_people"]);
+
+  const a = evaluate(c, scanResult, extract, mockRegistry("new"), {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS });
+  assert.equal(a.facts.unreleased_data.value, "yes");
+  assert.equal(a.facts.unreleased_data.origin, "scan");
+  assert.equal(a.facts.unreleased_data.source, "sample");
+  assert.doesNotMatch(a.facts.unreleased_data.quote, /internal|10\.12|redis:/, "근거 칸에는 가려진 preview 만");
+  assert.equal(a.facts.personal_data.origin, "ai");
+  assert.equal(a.toolApproved, true);
+  assert.ok(a.tier >= 2, "전사 범위 + 미공개 정보");
+
+  for (const condition of [
+    "사내 인프라 정보(호스트·IP·접속 문자열)를 입력에서 빼거나 가리기",
+    "월 비용 상한과 비용 부담 부서 지정",
+    "부서 공용 사용 안내(입력 금지 데이터, 문의 창구) 배포",
+    "사용 기록 보관과 월 1회 품질 점검",
+    "전사 배포 전 정보보안팀 정식 승인",
+  ]) {
+    assert.ok(a.conditions.includes(condition), condition);
+  }
+
+  const ids = a.departments.map((d) => d.id);
+  assert.ok(ids.includes("security") && ids.includes("finance"), ids.join(","));
+  assert.ok(!ids.includes("privacy"), "개인정보는 없다");
+  const security = a.departments.find((d) => d.id === "security");
+  assert.ok(security.reasons.some((r) => r.includes("사내 인프라 정보")));
+  assert.ok(security.reasons.includes("전사 배포를 신청했습니다"));
+  const finance = a.departments.find((d) => d.id === "finance");
+  assert.ok(finance.reasons.some((r) => r.includes("전사 범위")));
+});
+
+// ───────── 부서 회신과 대장 등록 관문(logic.js) ─────────
+
+test("부서 회신: 확정 때 정해진 부서가 모두 승인(또는 조건부 승인)해야 대장에 등록할 수 있다", () => {
+  const c = byId("case-01");
+  const assessment = evaluate(c, scan(c), null, null);
+  const depts = assessment.departments;
+  assert.ok(depts.length >= 2);
+  assert.deepEqual(Object.keys(REPLY_LABELS), ["pending", "approved", "conditional", "rejected"]);
+
+  let review = emptyReview();
+  assert.deepEqual(review.replies, {});
+  let gate = departmentGate(assessment, review.replies);
+  assert.equal(gate.ok, false);
+  assert.equal(gate.pending.length, depts.length);
+  assert.deepEqual(gate.required, depts);
+
+  // 하나는 반려, 나머지는 승인: 아직 등록할 수 없다
+  const now = "2026-12-13T10:00:00.000Z";
+  review = setDepartmentReply(review, depts[0], "rejected", now);
+  for (const d of depts.slice(1)) review = setDepartmentReply(review, d, "approved", now);
+  gate = departmentGate(assessment, review.replies);
+  assert.equal(gate.ok, false);
+  assert.deepEqual(gate.rejected.map((d) => d.id), [depts[0].id]);
+  assert.equal(gate.pending.length, 0);
+
+  // 반려를 조건부 승인으로 바꾸면 통과
+  review = setDepartmentReply(review, depts[0], "conditional", now);
+  gate = departmentGate(assessment, review.replies);
+  assert.equal(gate.ok, true);
+  assert.equal(gate.approved.length, depts.length);
+  assert.deepEqual(review.replies[depts[0].id], { status: "conditional", at: now });
+  assert.ok(review.edits.some((e) => e.text.includes(depts[0].name) && e.text.includes("반려 → 조건부 승인")), "회신 변경은 수정 기록에 남는다");
+
+  // 같은 상태나 모르는 상태는 바꾸지 않는다
+  assert.equal(setDepartmentReply(review, depts[0], "conditional", now), review);
+  assert.equal(setDepartmentReply(review, depts[0], "maybe", now), review);
+
+  // 확인할 부서가 없으면 바로 통과
+  assert.equal(departmentGate({ departments: [] }, {}).ok, true);
+});
+
+test("문서 결과 형식: summary 문자열과 requests 배열이 있어야 화면이 쓴다", () => {
+  assert.equal(isValidResult("documents", { summary: "요약", requests: [] }), true);
+  assert.equal(isValidResult("documents", { summary: "요약", pilot: {}, mergeProposal: null }), false, "예전 형식은 쓰지 않는다");
+  assert.equal(isValidResult("documents", { summary: 1, requests: [] }), false);
 });
 
 // ───────── 사전 계산 캐시(있을 때만) ─────────
@@ -538,6 +687,11 @@ test("캐시: cache.js 가 있으면 8건 모두 계약서 형식이고 원문 �
       assert.ok(FACT_VALUES.includes(f.value), at(`facts.${key}.value`));
       assert.ok(FACT_SOURCES.includes(f.source), at(`facts.${key}.source`));
       assert.equal(typeof f.verified, "boolean", at(`facts.${key}.verified`));
+      // 근거 검증을 거친 사실에만 supported(boolean)와 supportReason(string)이 붙는다.
+      if (Object.hasOwn(f, "supported")) {
+        assert.equal(typeof f.supported, "boolean", at(`facts.${key}.supported`));
+        assert.equal(typeof f.supportReason, "string", at(`facts.${key}.supportReason`));
+      }
       // verified 가 true 인 인용문은 지금의 시드(가린 텍스트)에도 실제로 있어야 한다. 시드가 바뀌면 캐시를 다시 만들어야 한다.
       if (f.verified) {
         const haystack = masked[f.source].replace(/\s+/g, " ");
@@ -558,20 +712,25 @@ test("캐시: cache.js 가 있으면 8건 모두 계약서 형식이고 원문 �
     assert.equal(registry.meta.step, "registry");
     assert.equal(registry.meta.cached, true, at("registry.meta.cached"));
 
-    // 문서 초안(2.6절)
+    // 캐시 값으로 규칙 계산이 된다.
+    const a = evaluate(c, scan(c), extract, registry, {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS, registryEntries: REGISTRY });
+    assert.ok([1, 2, 3].includes(a.tier) && Object.hasOwn(VERDICTS, a.suggestedVerdict), at("evaluate"));
+
+    // 문서 초안(2.6절): 결과 요약 + 유관부서별 확인 요청서
     assert.ok(isNonEmptyString(documents.summary), at("documents.summary"));
-    assert.ok(isNonEmptyString(documents.pilot.goal) && isNonEmptyString(documents.pilot.scope), at("documents.pilot"));
-    assert.ok(Number.isInteger(documents.pilot.weeks) && documents.pilot.weeks >= 1, at("documents.pilot.weeks"));
-    assert.ok(Array.isArray(documents.pilot.metrics) && Array.isArray(documents.pilot.stopConditions), at("documents.pilot 목록"));
-    assert.ok(documents.mergeProposal === null || isNonEmptyString(documents.mergeProposal), at("documents.mergeProposal"));
-    const hasOverlap = registry.matches.some((m) => m.overlap !== "none");
-    if (!hasOverlap) assert.equal(documents.mergeProposal, null, at("겹침이 없으면 mergeProposal 은 null"));
+    assert.equal(Object.hasOwn(documents, "pilot") || Object.hasOwn(documents, "mergeProposal"), false, at("documents 에 예전 필드(pilot, mergeProposal)가 남아 있다"));
+    assert.ok(Array.isArray(documents.requests), at("documents.requests"));
+    const seenDepts = new Set();
+    for (const r of documents.requests) {
+      assert.match(r.departmentId, DEPARTMENT_ID, at(`documents.requests.departmentId ${r.departmentId}`));
+      assert.ok(!seenDepts.has(r.departmentId), at(`documents.requests 중복 ${r.departmentId}`));
+      seenDepts.add(r.departmentId);
+      assert.ok(isNonEmptyString(r.name), at(`documents.requests.${r.departmentId}.name`));
+      assert.ok(isNonEmptyString(r.message), at(`documents.requests.${r.departmentId}.message`));
+      assert.ok(["ai", "template"].includes(r.drafted), at(`documents.requests.${r.departmentId}.drafted`));
+    }
     assert.equal(documents.meta.step, "documents");
     assert.equal(documents.meta.cached, true, at("documents.meta.cached"));
-
-    // 캐시 값으로 규칙 계산이 된다.
-    const a = evaluate(c, scan(c), extract, registry, {}, { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS });
-    assert.ok([1, 2, 3].includes(a.tier) && Object.hasOwn(VERDICTS, a.suggestedVerdict), at("evaluate"));
   }
 
   // 캐시 파일 어디에도 가려야 할 원문 값이 없어야 한다.

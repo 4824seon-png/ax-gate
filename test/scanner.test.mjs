@@ -45,7 +45,7 @@ function makeCase(overrides = {}) {
 }
 
 test("FINDING_LABELS는 계약서의 값과 같다", () => {
-  assert.deepEqual({ ...FINDING_LABELS }, { secret: "키", email: "이메일", phone: "전화" });
+  assert.deepEqual({ ...FINDING_LABELS }, { secret: "키", email: "이메일", phone: "전화", national_id: "주민번호", card: "카드번호", internal: "사내 인프라" });
 });
 
 test("maskText: 이메일·전화·키를 각각 찾고 정해진 문구로 가린다", () => {
@@ -218,9 +218,9 @@ test("전화 오탐 방지: 날짜·금액·주문번호·그 밖의 숫자열�
     "월 3000건, 건당 6분, 1.5분 검수",
     "처리 건수 0901 2345",
   ];
+  // 이 목록은 전화번호 오탐만 본다(주민번호·사설 IP는 다른 유형으로 잡히는 것이 맞다).
   for (const input of negatives) {
-    assert.deepEqual(maskText(input).findings, [], input);
-    assert.equal(maskText(input).text, input, input);
+    assert.deepEqual(maskText(input).findings.filter((f) => f.type === "phone"), [], input);
   }
 });
 
@@ -342,7 +342,7 @@ test("maskText: 같은 입력을 여러 번 호출해도 결과가 같다(정규
 
 test("scan: artifacts가 null인 Case", () => {
   const result = scan(makeCase({ description: "개인정보는 다루지 않는다.\n문의: help@example.com" }));
-  assert.deepEqual(Object.keys(result).sort(), ["findings", "hasPersonalData", "hasSecret", "masked", "mismatch"]);
+  assert.deepEqual(Object.keys(result).sort(), ["findings", "hasInternalInfo", "hasPersonalData", "hasSecret", "hasSensitiveId", "masked", "mismatch"]);
   assert.deepEqual(result.findings, [{ type: "email", source: "description", line: 2, preview: "he***@example.com" }]);
   assert.equal(result.hasSecret, false);
   assert.equal(result.hasPersonalData, true);
@@ -360,6 +360,8 @@ test("scan: 아무것도 없는 Case", () => {
     findings: [],
     hasSecret: false,
     hasPersonalData: false,
+    hasSensitiveId: false,
+    hasInternalInfo: false,
     mismatch: false,
     masked: { description: "문의 답변 초안을 만든다.", prompt: "", sample: "" },
   });
@@ -411,7 +413,7 @@ test("scan: mismatch는 신고가 false이고 개인정보가 탐지됐을 때�
 });
 
 test("scan: 일부 필드가 빠진 Case도 예외 없이 처리한다", () => {
-  const empty = { findings: [], hasSecret: false, hasPersonalData: false, mismatch: false, masked: { description: "", prompt: "", sample: "" } };
+  const empty = { findings: [], hasSecret: false, hasPersonalData: false, hasSensitiveId: false, hasInternalInfo: false, mismatch: false, masked: { description: "", prompt: "", sample: "" } };
   assert.deepEqual(scan({}), empty);
   assert.deepEqual(scan(null), empty);
   assert.deepEqual(scan({ description: "설명", artifacts: {} }).masked, { description: "설명", prompt: "", sample: "" });
@@ -432,4 +434,39 @@ test("scanner.js는 Node 내장 모듈·DOM을 쓰지 않는 순수 모듈이다
   assert.ok(!/^\s*import\s/m.test(source), "import 문이 없어야 한다");
   assert.ok(!/\brequire\s*\(/.test(source));
   assert.ok(!/\b(document|window|process|Buffer|globalThis)\b/.test(source));
+});
+
+test("IT 회사 보안 패턴: 주민번호·카드번호·사내 인프라·토큰을 찾고 가린다", () => {
+  const cases = [
+    ["주민 900101-1234567", "national_id"],
+    ["카드 4111-1111-1111-1111", "card"],
+    ["api-prod-03.internal:8080 응답 없음", "internal"],
+    ["원본 서버 10.20.3.4", "internal"],
+    ["redis://cache-01.internal:6379", "internal"],
+    ["postgres://app:S3cretPw@db.corp:5432/main", "secret"],
+    ["password=hunter22x", "secret"],
+    [`ghp_${"a".repeat(36)}`, "secret"],
+    ["xoxb-1234567890-abcdefghij", "secret"],
+  ];
+  for (const [input, type] of cases) {
+    const { text, findings } = maskText(input);
+    assert.ok(findings.some((f) => f.type === type), `${input} → ${type}`);
+    assert.ok(text.includes("[가림:"), input);
+  }
+  // 룬 검사를 통과하지 않는 16자리 숫자, 공인 IP, 버전 번호는 잡지 않는다.
+  for (const input of ["주문 1234-5678-9012-3456", "공인 8.8.8.8", "버전 1.2.3.4"]) {
+    assert.deepEqual(maskText(input).findings, [], input);
+  }
+});
+
+test("scan: 고유식별정보와 사내 인프라 정보를 따로 표시한다", () => {
+  const result = scan({
+    description: "경보 요약 봇",
+    form: { declaredPersonalData: false },
+    artifacts: { prompt: "", sample: "db-main.internal 지연\n고객 900101-1234567" },
+  });
+  assert.equal(result.hasInternalInfo, true);
+  assert.equal(result.hasSensitiveId, true);
+  assert.equal(result.hasPersonalData, true);
+  assert.equal(result.mismatch, true);
 });
