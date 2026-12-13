@@ -2239,3 +2239,57 @@ body {
 .toast {
   bottom: 112px;
 }
+
+/* 요청서 복사, 신청자 안내문, 확인 근거, 대장의 조건 이행 체크 */
+.request-head,
+.notice-box h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.request-copy {
+  margin-left: auto;
+}
+
+.notice-box {
+  margin-top: 20px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.notice-box h3 {
+  margin-top: 0;
+}
+
+.notice-text {
+  max-height: 320px;
+  background: var(--surface);
+}
+
+.evidence-label {
+  display: block;
+  margin-top: 10px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.cond-tracker p {
+  margin: 4px 0;
+}
+
+.cond-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cond-list li {
+  margin: 3px 0;
+}
+
+.cond-list label {
+  cursor: pointer;
+}

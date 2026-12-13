@@ -481,3 +481,15 @@ export const REGISTRY = [
 
 // ── 승인 도구 목록(계약서 3.2절 기본값과 같다) ───────────────
 export const APPROVED_TOOLS = ["Claude 기업용", "사내 AI 포털"];
+
+// 접수 후 지난 날 수(가상의 설정). 심사 큐에서 오래 기다린 건을 알아보는 데만 쓴다.
+export const RECEIVED_DAYS_AGO = {
+  "case-01": 9,
+  "case-02": 8,
+  "case-03": 7,
+  "case-04": 6,
+  "case-05": 5,
+  "case-06": 3,
+  "case-07": 2,
+  "case-08": 1,
+};

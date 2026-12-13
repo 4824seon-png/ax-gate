@@ -4,7 +4,7 @@
 import { scan, maskText, FINDING_LABELS } from "/shared/scanner.js";
 import { evaluate, FACT_KEYS, FACT_LABELS, VERDICTS } from "/shared/rules.js";
 import { PRICING, PRICING_NOTE, DEFAULT_ASSUMPTIONS, ASSUMPTION_NOTES } from "/shared/pricing.js";
-import { CASES, REGISTRY, APPROVED_TOOLS } from "/data/seeds.js";
+import { CASES, REGISTRY, APPROVED_TOOLS, RECEIVED_DAYS_AGO } from "/data/seeds.js";
 import * as L from "/logic.js";
 import { h, badge, table, dl, list, maskedNodes } from "/dom.js";
 
@@ -417,6 +417,17 @@ function onFormEdit(caseId, key, value) {
   renderSoon();
 }
 
+const accountChanged = (caseObj, form) => (form.accountType ?? "none") !== (caseObj.form?.accountType ?? "none");
+
+function onEvidence(caseId, value) {
+  if (!findCase(caseId) || !canEdit(caseId)) return;
+  const review = getReview(caseId);
+  const next = L.setEvidence(review, maskText(String(value ?? "")).text, nowIso());
+  if (next === review) return;
+  setReview(caseId, next);
+  render();
+}
+
 function onVerdictChange(caseId, value) {
   const caseObj = findCase(caseId);
   if (!caseObj || !canEdit(caseId) || !Object.hasOwn(VERDICTS, value)) return;
@@ -498,7 +509,10 @@ function onRegister(caseId) {
   for (const key of ["name", "team", "owner", "tool", "description"]) entry[key] = maskText(entry[key]).text;
   entry.steps = entry.steps.map((s) => maskText(s).text);
   const at = nowIso();
-  state.registry = [...state.registry.filter((r) => r.entry.id !== id), { entry, caseId, registeredAt: at, verdict: confirmed.verdict, openConditions: confirmed.assessment.conditions.length }];
+  // 다시 등록해도 이미 체크한 조건은 유지한다.
+  const doneBefore = new Set((state.registry.find((r) => r.entry.id === id)?.conditions ?? []).filter((c) => c.done).map((c) => c.text));
+  const conditions = confirmed.assessment.conditions.map((text) => ({ text, done: doneBefore.has(text) }));
+  state.registry = [...state.registry.filter((r) => r.entry.id !== id), { entry, caseId, registeredAt: at, verdict: confirmed.verdict, openConditions: conditions.length, conditions }];
   saveJson(KEYS.registry, state.registry);
   setReview(
     caseId,
@@ -526,6 +540,17 @@ function onDepartmentReplyNote(caseId, dept, note) {
   const next = L.setDepartmentReplyNote(review, dept, maskText(note).text, nowIso());
   if (next === review) return;
   setReview(caseId, next);
+  render();
+}
+
+function onToggleCondition(entryId, index) {
+  if (runtime.run) return;
+  state.registry = state.registry.map((r) => {
+    if (r.entry.id !== entryId || !Array.isArray(r.conditions) || !r.conditions[index]) return r;
+    const conditions = r.conditions.map((c, i) => (i === index ? { ...c, done: !c.done, at: nowIso() } : c));
+    return { ...r, conditions };
+  });
+  saveJson(KEYS.registry, state.registry);
   render();
 }
 
@@ -684,6 +709,14 @@ function inputWarning() {
 
 // ───────── 화면: 심사 큐 ─────────
 
+/** 접수 후 며칠 지났는지. 시드 건은 가상의 접수일(며칠 전)을, 직접 입력 건은 만든 날을 쓴다. */
+function waitingCell(caseObj, status) {
+  const days = Number.isInteger(RECEIVED_DAYS_AGO?.[caseObj.id]) ? RECEIVED_DAYS_AGO[caseObj.id] : null;
+  if (days === null) return h("span", { class: "muted small" }, "오늘");
+  const late = status !== "confirmed" && days >= 5;
+  return [`${days}일 전`, late ? [" ", badge("5일 넘음", "warn")] : null];
+}
+
 function viewQueue() {
   const cases = allCases();
   const rows = cases.map((caseObj, index) => {
@@ -727,6 +760,7 @@ function viewQueue() {
         ),
         caseObj.team || "-",
         caseObj.applicant || "-",
+        waitingCell(caseObj, status),
         badge(L.KIND_LABELS[caseObj.kind] ?? L.KIND_LABELS.new, caseObj.kind === "promote" ? "info" : "neutral"),
         running ? badge(L.STATUS_LABELS.running, STATUS_KIND.running) : badge(L.STATUS_LABELS[status], STATUS_KIND[status]),
         reviewed ? tierBadge(assessment.tier, status === "confirmed" ? "" : " (잠정)") : "-",
@@ -773,6 +807,7 @@ function viewQueue() {
         { label: "건" },
         { label: "팀" },
         { label: "신청자" },
+        { label: "접수" },
         { label: "유형" },
         { label: "상태" },
         { label: "등급" },
@@ -949,7 +984,7 @@ function heroStats(ctx) {
     { class: "hero-stats", id: "hero-stats" },
     stat("보안 등급", `Tier ${assessment.tier}`, confirmed ? "확정" : "잠정 · 담당자 확정 전", `hero-tier-${assessment.tier}`),
     stat(confirmed ? "확정 판정" : "판정 제안", VERDICTS[verdict] ?? verdict, confirmed ? "담당자가 확정" : "규칙이 제안 · 사람이 확정"),
-    stat("월 순절감액", typeof net === "number" ? L.fmtKrw(net) : "-", "가정값 기준 추정"),
+    stat("월 순절감액", typeof net === "number" ? L.fmtKrw(net) : "-", "신청자 신고값·가정값 기준"),
     stat(
       "검토 부서",
       `${departments.length}곳`,
@@ -1376,7 +1411,7 @@ function secRules(ctx) {
     departmentList(assessment.departments),
     h("h3", null, "비용"),
     dl(L.buildCostRows(assessment.cost, form), "kv kv-grid cost-kv"),
-    h("p", { class: "muted small" }, "시급·환율·글자당 토큰·보수 계수는 가정값이에요. 토큰 수는 글자 수로 어림한 값이며 실측이 아니에요."),
+    h("p", { class: "muted small" }, "월 건수·건당 시간·검수 시간은 신청자가 적은 값이고 아직 검증하지 않았어요. 시급·환율·글자당 토큰·보수 계수는 가정값이에요. 토큰 수는 글자 수로 어림한 값이며 실측이 아니에요."),
     h(
       "div",
       { class: "three-col" },
@@ -1544,6 +1579,21 @@ function secReview(ctx) {
           Object.entries(L.ACCOUNT_LABELS).map(([value, label]) => h("option", { value, selected: form.accountType === value }, label)),
         ),
         h("p", { class: "hint" }, `신청서 값: ${L.ACCOUNT_LABELS[caseObj.form?.accountType] ?? L.ACCOUNT_LABELS.none} · 신청자가 전환을 마친 것을 확인했을 때 고쳐요. 이미 보낸 데이터에 대한 소급 조치는 고쳐도 남아요.`),
+        accountChanged(caseObj, form)
+          ? [
+              h("label", { for: "ov-evidence", class: "evidence-label" }, "확인 근거(무엇을 보고 확인했나요)"),
+              h("input", {
+                type: "text",
+                id: "ov-evidence",
+                maxlength: 200,
+                disabled: locked,
+                value: review.evidence ?? "",
+                placeholder: "예: 관리 콘솔에서 기업용 계정 발급 확인",
+                onchange: (e) => onEvidence(id, e.target.value),
+              }),
+              (review.evidence ?? "") === "" ? h("p", { class: "input-warning", id: "evidence-warning" }, "근거가 비어 있어요. 적어 두면 수정 기록과 보고서에 남아요.") : null,
+            ]
+          : null,
       ),
       h(
         "div",
@@ -1604,10 +1654,33 @@ function secReview(ctx) {
           h(
             "p",
             { class: pending.questions + pending.unknownFacts + pending.unverified > 0 ? "pending-counts warn" : "pending-counts", id: "pending-counts" },
-            `미확인 항목 ${pending.questions}개(답하지 않은 확인 필요 항목) · 값이 '모름'인 사실 ${pending.unknownFacts}개 · 근거 미검증 항목 ${pending.unverified}개`,
+            `미확인 항목 ${pending.questions}개(답하지 않은 확인 필요 항목) · 값이 '모름'인 사실 ${pending.unknownFacts}개 · 근거 미검증 항목 ${pending.unverified}개${
+              accountChanged(caseObj, form) && (review.evidence ?? "") === "" ? " · 계정 종류 수정의 확인 근거 없음" : ""
+            }`,
           ),
           h("button", { type: "button", class: "btn btn-primary", id: "btn-confirm", disabled: busy, onclick: () => onConfirm(id) }, "확정하고 부서 요청서 생성"),
         ),
+  );
+}
+
+/** 신청자에게 돌려줄 안내문(규칙 값만 조립, AI 호출 없음). 부서 회신을 기록하면 함께 바뀐다. */
+function applicantNotice(ctx) {
+  const { caseObj, review } = ctx;
+  const confirmed = review.confirmed;
+  if (!confirmed) return null;
+  const text = L.buildApplicantNotice({ caseObj, assessment: confirmed.assessment, verdict: confirmed.verdict, verdictLabels: VERDICTS, replies: review.replies });
+  return h(
+    "div",
+    { class: "notice-box" },
+    h(
+      "h3",
+      null,
+      "신청자 안내문 ",
+      badge("규칙 조립(AI 아님)", "rules"),
+      h("button", { type: "button", class: "btn btn-small request-copy", id: "copy-notice", onclick: async () => toast((await copyText(text)) ? "신청자 안내문을 복사했어요" : "복사하지 못했어요") }, "복사"),
+    ),
+    h("p", { class: "muted small" }, "신청자가 해야 할 일을 돌려주는 문서예요. 판정·먼저 할 일·승격 조건·부서 회신 상태를 규칙 계산 값 그대로 옮겨요."),
+    h("pre", { class: "report-text notice-text", id: "notice-text" }, text),
   );
 }
 
@@ -1659,11 +1732,28 @@ function secDocuments(ctx) {
             h(
               "div",
               { class: "request-card" },
-              h("p", null, h("strong", null, `받는 곳: ${r.name ?? r.departmentId}`), " ", r.drafted === "template" ? badge("규칙 문장(AI 초안 없음)", "rules") : badge("AI 초안", "ai")),
+              h(
+                "p",
+                { class: "request-head" },
+                h("strong", null, `받는 곳: ${r.name ?? r.departmentId}`),
+                " ",
+                r.drafted === "template" ? badge("규칙 문장(AI 초안 없음)", "rules") : badge("AI 초안", "ai"),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "btn btn-small request-copy",
+                    id: `copy-req-${String(r.departmentId).replace(/[^A-Za-z0-9_-]/g, "-")}`,
+                    onclick: async () => toast((await copyText(r.message)) ? `${r.name ?? "요청서"} 요청서를 복사했어요` : "복사하지 못했어요"),
+                  },
+                  "복사",
+                ),
+              ),
               h("blockquote", { class: "proposal" }, r.message),
             ),
           ),
         ),
+    applicantNotice(ctx),
     h("p", { class: "muted small" }, "AI가 쓴 문장은 요약과 요청서뿐이에요. 보낼 부서, 보내는 이유, 확인 요청 항목은 규칙이 정하고, 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립해요."),
   );
 }
@@ -2021,6 +2111,46 @@ function viewNew() {
 
 // ───────── 화면: 대장 ─────────
 
+/** 대장의 화면 등록 건: 판정과 승격 조건 이행 체크. */
+function conditionTracker(record) {
+  const verdict = VERDICTS[record.verdict] ?? record.verdict;
+  const conditions = Array.isArray(record.conditions) ? record.conditions : null;
+  if (!conditions) {
+    return h("div", { class: "small" }, `${verdict}${record.openConditions > 0 ? ` · 조건 ${record.openConditions}개 이행 확인 전` : ""}`);
+  }
+  const done = conditions.filter((c) => c.done).length;
+  const safeId = String(record.entry.id).replace(/[^A-Za-z0-9_-]/g, "-");
+  return h(
+    "div",
+    { class: "cond-tracker small" },
+    h(
+      "p",
+      null,
+      h("strong", null, verdict),
+      conditions.length > 0 ? [" · ", done === conditions.length ? badge(`조건 ${conditions.length}개 모두 이행 확인`, "ok") : badge(`조건 ${conditions.length}개 중 ${done}개 이행 확인`, "warn")] : null,
+    ),
+    conditions.length > 0
+      ? h(
+          "ul",
+          { class: "cond-list" },
+          conditions.map((c, i) =>
+            h(
+              "li",
+              null,
+              h(
+                "label",
+                null,
+                h("input", { type: "checkbox", id: `cond-${safeId}-${i}`, checked: c.done === true, disabled: Boolean(runtime.run), onchange: () => onToggleCondition(record.entry.id, i) }),
+                " ",
+                c.text,
+              ),
+            ),
+          ),
+        )
+      : null,
+  );
+}
+
 function viewRegistry() {
   const seedRows = REGISTRY.map((entry) => ({ entry, record: null }));
   const userRows = state.registry.map((record) => ({ entry: record.entry, record }));
@@ -2039,13 +2169,7 @@ function viewRegistry() {
         ? [
             badge("화면 등록", "info"),
             h("span", { class: "muted small" }, ` ${L.fmtDateTime(record.registeredAt)}`),
-            record.verdict
-              ? h(
-                  "div",
-                  { class: "small" },
-                  `${VERDICTS[record.verdict] ?? record.verdict}${record.openConditions > 0 ? ` · 조건 ${record.openConditions}개 이행 확인 전` : ""}`,
-                )
-              : null,
+            record.verdict ? conditionTracker(record) : null,
             sourceCase ? [" ", h("a", { href: `#/case/${encodeURIComponent(sourceCase.id)}` }, "심사 보기")] : null,
           ]
         : badge("시드", "neutral"),
@@ -2069,7 +2193,7 @@ function viewRegistry() {
       columns: [{ label: "이름" }, { label: "팀" }, { label: "소유자" }, { label: "도구·계정" }, { label: "등급" }, { label: "범위" }, { label: "단계" }, { label: "설명" }, { label: "구분" }, { label: "관리" }],
       rows,
     }),
-    h("p", { class: "muted small" }, "시드 항목은 가상의 설정이라 지울 수 없어요. 화면에서 등록한 항목은 이 브라우저의 저장소에만 있어요."),
+    h("p", { class: "muted small" }, "화면에서 등록한 건은 승격 조건을 이행했는지 여기서 하나씩 체크해요. 시드 항목은 가상의 설정이라 지울 수 없어요. 화면에서 등록한 항목은 이 브라우저의 저장소에만 있어요."),
   );
 }
 

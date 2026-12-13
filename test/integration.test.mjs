@@ -817,3 +817,33 @@ test("부서 회신 메모: 조건·반려 사유는 회신이 기록된 부서�
   assert.match(noted.edits.at(-1).text, /조건: 가리기 적용 확인 후 사용/);
   assert.equal(setDepartmentReplyNote(noted, dept, "가리기 적용 확인 후 사용", "t3"), noted);
 });
+
+test("신청자 안내문: 규칙 값만 조립하고 부서 회신 상태와 조건을 담는다", async () => {
+  const { buildApplicantNotice, setEvidence } = await import("../src/public/logic.js");
+  const assessment = {
+    tier: 2,
+    retroactive: ["프롬프트·스크립트에 적힌 키 즉시 폐기"],
+    conditions: ["입력 전 개인정보 가리기 적용", "월 비용 상한과 비용 부담 부서 지정"],
+    departments: [
+      { id: "security", name: "정보보안팀", reasons: [], checks: [] },
+      { id: "privacy", name: "개인정보보호 담당(법무팀)", reasons: [], checks: [] },
+    ],
+  };
+  const caseObj = { title: "일본어 문의 답변 초안 봇", team: "CS운영팀", applicant: "A (CS 담당)" };
+  const replies = { security: { status: "approved" }, privacy: { status: "conditional", note: "가리기 적용 확인 후" } };
+  const text = buildApplicantNotice({ caseObj, assessment, verdict: "conditional", verdictLabels: VERDICTS, replies });
+  assert.match(text, /판정: 조건부 승격 \(보안 등급 Tier 2\)/);
+  assert.match(text, /먼저 할 일 1개/);
+  assert.match(text, /승격 조건 2개/);
+  assert.match(text, /2\. 월 비용 상한과 비용 부담 부서 지정/);
+  assert.match(text, /확인 중인 부서 2곳\(승인 2\/2\)/);
+  assert.match(text, /개인정보보호 담당\(법무팀\): 조건부 승인 — 조건: 가리기 적용 확인 후/);
+  const rejected = buildApplicantNotice({ caseObj, assessment: { ...assessment, departments: [] }, verdict: "reject", verdictLabels: VERDICTS, replies: {} });
+  assert.match(rejected, /반려되어 대장에 등록하지 않습니다/);
+  assert.doesNotMatch(rejected, /승격 조건 2개/);
+
+  const review = setEvidence(emptyReview(), "  관리 콘솔에서 확인  ", "t1");
+  assert.equal(review.evidence, "관리 콘솔에서 확인");
+  assert.match(review.edits.at(-1).text, /계정 종류 확인 근거: 관리 콘솔에서 확인/);
+  assert.equal(setEvidence(review, "관리 콘솔에서 확인", "t2"), review);
+});

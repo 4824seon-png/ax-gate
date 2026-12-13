@@ -245,6 +245,7 @@ export function emptyReview() {
     edits: [], // 수정 기록 [{ at, text }]
     verdict: null, // 담당자가 고른 판정. null 이면 제안을 따른다
     note: "",
+    evidence: "", // 계정 종류를 고쳤을 때 담당자가 적는 확인 근거
     confirmed: null, // { at, verdict, note, assessment, assumptions }
     registeredId: null, // 대장에 등록한 항목 id
     lastChange: null, // 마지막 수정으로 등급·판정 제안이 바뀐 내용
@@ -309,6 +310,7 @@ export function normalizeReview(raw) {
     edits: Array.isArray(raw.edits) ? raw.edits.filter((e) => isObject(e) && typeof e.text === "string") : [],
     verdict: typeof raw.verdict === "string" ? raw.verdict : null,
     note: typeof raw.note === "string" ? raw.note : "",
+    evidence: typeof raw.evidence === "string" ? raw.evidence : "",
     confirmed,
     registeredId: typeof raw.registeredId === "string" ? raw.registeredId : null,
     lastChange: isObject(raw.lastChange) ? raw.lastChange : null,
@@ -413,6 +415,57 @@ export function setFormOverride(review, key, value, originalValue, now, valueLab
     overrides: { ...review.overrides, form },
     edits: [...review.edits, { at: now, text }],
   };
+}
+
+/** 계정 종류를 고친 근거(무엇을 보고 확인했는지)를 적는다. 수정 기록에 남는다. */
+export function setEvidence(review, text, now) {
+  const next = typeof text === "string" ? text.trim().slice(0, 200) : "";
+  if ((review.evidence ?? "") === next) return review;
+  return {
+    ...review,
+    evidence: next,
+    edits: [...review.edits, { at: now, text: `계정 종류 확인 근거: ${next === "" ? "(지움)" : next}` }],
+  };
+}
+
+/**
+ * 신청자에게 돌려줄 안내문. AI를 쓰지 않고 규칙이 계산한 값(판정, 소급 조치, 승격 조건, 검토 부서)만 조립한다.
+ * replies 는 부서 회신 { [부서 id]: { status, note } }.
+ */
+export function buildApplicantNotice({ caseObj, assessment, verdict, verdictLabels, replies }) {
+  const departments = Array.isArray(assessment?.departments) ? assessment.departments : [];
+  const retro = Array.isArray(assessment?.retroactive) ? assessment.retroactive : [];
+  const conditions = Array.isArray(assessment?.conditions) ? assessment.conditions : [];
+  const numbered = (items) => items.map((t, i) => `${i + 1}. ${t}`);
+  const out = [
+    `[AX 게이트 심사 결과 안내] ${String(caseObj?.title ?? "").trim() || "(제목 없음)"}`,
+    `신청: ${caseObj?.team || "팀 미기재"} · ${caseObj?.applicant || "신청자 미기재"}`,
+    `판정: ${verdictLabels?.[verdict] ?? verdict} (보안 등급 Tier ${assessment?.tier})`,
+    "",
+  ];
+  if (retro.length > 0) out.push(`먼저 할 일 ${retro.length}개(승격 심사와 별개로 바로 진행)`, ...numbered(retro), "");
+  if (verdict === "reject") {
+    out.push("이번 신청은 반려되어 대장에 등록하지 않습니다. 사유는 심사 보고서의 판정 항목을 확인해 주세요.");
+  } else if (verdict === "merge") {
+    out.push("새 봇을 등록하지 않고 기존 봇과 통합하는 것으로 판정했습니다. 아래 부서(기존 봇 소유 팀)와 협의해 주세요.");
+  } else if (conditions.length > 0) {
+    out.push(`승격 조건 ${conditions.length}개(모두 충족해야 승격이 끝납니다)`, ...numbered(conditions));
+  } else {
+    out.push("붙는 승격 조건은 없습니다.");
+  }
+  if (departments.length > 0) {
+    const gate = departmentGate(assessment, replies);
+    out.push("", `확인 중인 부서 ${departments.length}곳(승인 ${gate.approved.length}/${gate.required.length})`);
+    for (const d of departments) {
+      const reply = replies?.[d.id];
+      const status = reply?.status ?? "pending";
+      const note = status !== "pending" && (reply?.note ?? "") !== "" ? ` — ${status === "rejected" ? "사유" : "조건"}: ${reply.note}` : "";
+      out.push(`- ${d.name}: ${REPLY_LABELS[status] ?? REPLY_LABELS.pending}${note}`);
+    }
+    if (canRegister(verdict)) out.push("모든 부서가 승인하면 심사 담당자가 대장에 등록합니다.");
+  }
+  out.push("", "— AX 추진팀 심사 담당 · 참고 기준이며 법률 자문이 아닙니다");
+  return out.join("\n");
 }
 
 /**
