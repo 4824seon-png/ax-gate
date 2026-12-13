@@ -2293,3 +2293,348 @@ body {
 .cond-list label {
   cursor: pointer;
 }
+
+/* ═════════ 테마 3: 껍데기는 짙은 남보라(#17124a), 일하는 면은 흰 카드 ═════════
+   넓은 화면의 심사 화면은 왼쪽 고정 사이드바(번호 목차 + 이 건 카드)를 둔다. */
+
+:root {
+  --navy: #17124a;
+  --navy-hi: #241d6b;
+  --on-navy: #ffffff;
+  --on-navy-muted: #c3c0e6;
+  --on-navy-line: rgba(255, 255, 255, 0.16);
+  --on-navy-soft: rgba(255, 255, 255, 0.08);
+}
+
+h1 {
+  font-weight: 900;
+}
+
+.topbar {
+  background: var(--navy);
+}
+
+.mode-switch {
+  border-color: var(--on-navy-line);
+  background: var(--on-navy-soft);
+}
+
+.brand-sub,
+.mode-switch legend {
+  color: var(--on-navy-muted);
+}
+
+.nav a {
+  color: var(--on-navy-muted);
+}
+
+.page-hero,
+.case-hero {
+  background: radial-gradient(120% 140% at 50% 0%, var(--navy-hi) 0%, var(--navy) 70%);
+}
+
+.page-hero .lead,
+.case-hero .case-meta,
+.case-hero .muted {
+  color: var(--on-navy-muted);
+}
+
+.page-hero h1 {
+  font-size: 2.4rem;
+}
+
+.next-bar {
+  background: var(--navy);
+}
+
+.next-detail {
+  color: var(--on-navy-muted);
+}
+
+/* 머리말(작은 영문 대문자) — 흰 바탕 페이지 */
+.page > .page-kicker,
+.prose > .page-kicker {
+  color: var(--accent);
+  margin-top: 8px;
+}
+
+.page > .page-kicker + h1 {
+  margin-top: 0;
+  font-size: 2.1rem;
+}
+
+/* 알약 칩 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.page-hero .chip {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.page-hero .chip-strong {
+  background: #fff;
+  color: var(--accent);
+  font-weight: 900;
+}
+
+.actor.chip {
+  font-weight: 600;
+}
+
+.actor-ai.chip {
+  background: #efeaff;
+  color: #4a2fb0;
+}
+
+.actor-rules.chip,
+.actor-regex.chip {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.actor-human.chip {
+  background: #e6f6ee;
+  color: #146c43;
+}
+
+/* 절 제목: 파란 번호 + 굵은 제목 */
+.panel-head h2 {
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.step-num {
+  margin-right: 4px;
+  color: var(--accent);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-kicker,
+.side-card {
+  display: none;
+}
+
+/* ── 넓은 화면: 왼쪽 고정 사이드바 ── */
+@media screen and (min-width: 1041px) {
+  .case-layout {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .steplog {
+    padding: 22px 16px 16px;
+    background: var(--navy);
+    color: var(--on-navy);
+    border-radius: 20px;
+  }
+
+  .side-kicker {
+    display: block;
+    margin: 0 0 2px 8px;
+    color: #8fa8ff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+  }
+
+  .steplog-title {
+    margin: 0 0 12px 8px;
+    color: #fff;
+    font-size: 1.25rem;
+    font-weight: 900;
+  }
+
+  .stepper {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .stepper-btn {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 12px;
+    color: #fff;
+  }
+
+  .stepper-btn:hover {
+    background: var(--on-navy-soft);
+  }
+
+  .stepper-btn .step-num {
+    color: #8fa8ff;
+  }
+
+  .stepper-name {
+    font-weight: 700;
+  }
+
+  .stepper-state {
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: var(--on-navy-soft);
+    color: var(--on-navy-muted);
+    font-size: 0.78rem;
+  }
+
+  .stepper-item.st-pending .stepper-name {
+    color: var(--on-navy-muted);
+    font-weight: 500;
+  }
+
+  .stepper-item.st-done .stepper-state {
+    color: #6fe3a5;
+  }
+
+  .stepper-item.st-running .stepper-btn,
+  .stepper-item.st-active .stepper-btn {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .stepper-item.st-running .stepper-state {
+    color: #9cc8ff;
+  }
+
+  .stepper-item.st-active .stepper-btn {
+    box-shadow: inset 3px 0 0 #ffd166;
+  }
+
+  .stepper-item.st-active .stepper-state {
+    background: #fff;
+    color: var(--navy);
+    font-weight: 900;
+  }
+
+  .stepper-item.st-error .stepper-state {
+    background: #ff8f85;
+    color: var(--navy);
+  }
+
+  .stepper-item.st-done .stepper-btn,
+  .stepper-item.st-running .stepper-btn,
+  .stepper-item.st-error .stepper-btn {
+    border-left-color: transparent;
+  }
+
+  /* 이 건 카드(흰 카드) */
+  .side-card {
+    display: block;
+    margin: 16px 0 0;
+    padding: 16px 16px 12px;
+    border-radius: 16px;
+    background: #fff;
+    color: #292929;
+  }
+
+  .side-card-kicker {
+    margin: 0;
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+  }
+
+  .side-card-title {
+    margin: 2px 0 0;
+    font-weight: 900;
+    line-height: 1.35;
+  }
+
+  .side-card-meta,
+  .side-card-empty {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .side-card-stats {
+    margin: 10px 0 0;
+  }
+
+  .side-card-stats > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .side-card-stats dt {
+    color: var(--muted);
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .side-card-stats dd {
+    margin: 0;
+    text-align: right;
+    font-size: 0.92rem;
+  }
+
+  .side-note {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .side-tier-3 {
+    color: var(--danger);
+  }
+
+  .side-tier-2 {
+    color: #9a5b00;
+  }
+
+  .side-tier-1 {
+    color: var(--ok);
+  }
+
+  /* 실행 로그도 흰 카드로 */
+  .steplog-body {
+    margin-top: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: #fff;
+    color: var(--text);
+  }
+
+  .steplog-body .cost-summary {
+    margin-top: 0;
+  }
+}
+
+@media print {
+  .side-card,
+  .side-kicker {
+    display: none !important;
+  }
+}
+
+/* 넓은 화면: 다음 할 일 막대를 본문 열 가운데에 두어 사이드바를 가리지 않는다 */
+@media screen and (min-width: 1041px) {
+  .next-bar {
+    left: calc(50% + 162px);
+    width: min(920px, calc(min(100vw, 1440px) - 404px));
+  }
+}

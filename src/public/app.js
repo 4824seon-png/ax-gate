@@ -783,13 +783,20 @@ function viewQueue() {
       h(
         "div",
         null,
-        h("p", { class: "page-kicker" }, "AX GATE"),
+        h("p", { class: "page-kicker" }, "AX GATE · REVIEW QUEUE"),
         h("h1", null, "심사 큐"),
         h(
           "p",
           { class: "lead" },
-          `신청 ${cases.length}건 · 대기 ${count("waiting")}건 · 확인 필요 ${count("needs_check")}건 · 확정 ${count("confirmed")}건. `,
           "확인이 필요한 건이 위에, 그다음 대기·확정 건이 접수 순으로 놓여요.",
+        ),
+        h(
+          "p",
+          { class: "chip-row" },
+          h("span", { class: "chip chip-strong" }, `신청 ${cases.length}건`),
+          h("span", { class: "chip" }, `대기 ${count("waiting")}`),
+          h("span", { class: "chip" }, `확인 필요 ${count("needs_check")}`),
+          h("span", { class: "chip" }, `확정 ${count("confirmed")}`),
         ),
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
@@ -907,7 +914,7 @@ function stepLogAside(ctx) {
         h(
           "button",
           { type: "button", class: "stepper-btn", id: `step-${def.id}`, onclick: () => scrollToSection(def.id) },
-          h("span", { class: "step-mark" }, L.STEP_MARKS[def.no - 1]),
+          h("span", { class: "step-mark step-num" }, stepNum(def.no)),
           h("span", { class: "stepper-name" }, def.name),
           h("span", { class: "stepper-state" }, st === "running" ? [spinner(), " "] : null, L.STEP_STATE_LABELS[st]),
         ),
@@ -947,8 +954,10 @@ function stepLogAside(ctx) {
   return h(
     "aside",
     { class: runtime.logOpen ? "steplog no-print open" : "steplog no-print", "aria-label": "단계 로그" },
-    h("h2", { class: "steplog-title" }, "단계"),
+    h("p", { class: "side-kicker" }, "REVIEW STEPS"),
+    h("h2", { class: "steplog-title" }, "심사 단계"),
     stepper,
+    sideCaseCard(ctx),
     h(
       "button",
       {
@@ -965,6 +974,44 @@ function stepLogAside(ctx) {
       runtime.logOpen ? "실행 로그 접기" : `실행 로그 펼치기(${entries.length}줄)`,
     ),
     h("div", { class: "steplog-body", id: "steplog-body" }, costSummary(ctx), h("h3", null, "실행 로그"), logList),
+  );
+}
+
+/** 단계 번호를 "01" 꼴로. */
+function stepNum(no) {
+  return String(no).padStart(2, "0");
+}
+
+/** 사이드바 아래의 건 카드. 스크롤해도 등급·판정·절감액·부서 승인이 보이게 한다. */
+function sideCaseCard(ctx) {
+  const { caseObj, review, assessment } = ctx;
+  const confirmed = review.confirmed;
+  const rows = [];
+  if (assessment) {
+    const verdict = confirmed ? confirmed.verdict : assessment.suggestedVerdict;
+    const departments = Array.isArray(assessment.departments) ? assessment.departments : [];
+    const gate = confirmed ? L.departmentGate(confirmed.assessment, review.replies) : null;
+    const net = assessment.cost?.netSavingKrw;
+    rows.push(
+      ["보안 등급", h("strong", { class: `side-tier side-tier-${assessment.tier}` }, `Tier ${assessment.tier}`), confirmed ? "확정" : "잠정"],
+      [confirmed ? "확정 판정" : "판정 제안", h("strong", null, VERDICTS[verdict] ?? verdict), null],
+      ["월 순절감액", h("strong", null, typeof net === "number" ? L.fmtKrw(net) : "-"), null],
+      ["검토 부서", h("strong", null, `${departments.length}곳`), gate ? `승인 ${gate.approved.length}/${gate.required.length}` : null],
+    );
+  }
+  return h(
+    "div",
+    { class: "side-card", id: "side-card", "aria-label": "이 건 요약" },
+    h("p", { class: "side-card-kicker" }, "이 건"),
+    h("p", { class: "side-card-title" }, caseObj.title),
+    h("p", { class: "side-card-meta" }, `${caseObj.id} · ${caseObj.team || "팀 미기재"}`),
+    rows.length > 0
+      ? h(
+          "dl",
+          { class: "side-card-stats" },
+          rows.map(([label, value, note]) => h("div", null, h("dt", null, label), h("dd", null, value, note ? h("span", { class: "side-note" }, ` ${note}`) : null))),
+        )
+      : h("p", { class: "side-card-empty" }, "④ 등급·비용 계산이 끝나면 등급·판정·절감액·검토 부서가 여기에 나와요."),
   );
 }
 
@@ -1173,8 +1220,8 @@ function panel(no, ctx, options, ...body) {
     h(
       "header",
       { class: "panel-head no-print" },
-      h("h2", { id: `sec-${def.id}-h` }, h("span", { class: "step-mark" }, L.STEP_MARKS[no - 1]), ` ${def.name}`),
-      h("span", { class: `actor actor-${def.actor}` }, "실행: ", options.actor ?? L.ACTOR_LABELS[def.actor]),
+      h("h2", { id: `sec-${def.id}-h` }, h("span", { class: "step-mark step-num" }, stepNum(no)), ` ${def.name}`),
+      h("span", { class: `actor actor-${def.actor} chip` }, "실행: ", options.actor ?? L.ACTOR_LABELS[def.actor]),
       badge(L.STEP_STATE_LABELS[st], STATE_KIND[st]),
     ),
     body,
@@ -2035,6 +2082,7 @@ function viewNew() {
     "div",
     { class: "page" },
     h("a", { class: "back-link", href: "#/queue" }, "← 심사 큐"),
+    h("p", { class: "page-kicker" }, "NEW REQUEST"),
     h("h1", null, "직접 입력"),
     h("p", { class: "lead" }, "심사할 건을 직접 만들어 봐요. 입력한 내용은 이 브라우저의 저장소에만 남고, '심사 시작'을 누르면 가린 텍스트가 서버를 거쳐 모델로 전달돼요."),
     h("p", { class: "alert alert-warn input-warning-box" }, h("strong", null, L.INPUT_WARNING)),
@@ -2181,6 +2229,7 @@ function viewRegistry() {
   return h(
     "div",
     { class: "page" },
+    h("p", { class: "page-kicker" }, "BOT REGISTRY"),
     h("h1", null, "대장"),
     h(
       "p",
@@ -2234,6 +2283,7 @@ function viewAssumptions() {
   return h(
     "div",
     { class: "page" },
+    h("p", { class: "page-kicker" }, "ASSUMPTIONS"),
     h("h1", null, "가정값"),
     h(
       "p",
@@ -2310,6 +2360,7 @@ function viewAbout() {
   return h(
     "div",
     { class: "page prose" },
+    h("p", { class: "page-kicker" }, "ABOUT AX GATE"),
     h("h1", null, "소개"),
     h(
       "p",
