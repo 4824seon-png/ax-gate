@@ -1927,7 +1927,7 @@ h2 {
   transition: background 0.15s, transform 0.05s;
 }
 
-.btn:hover:not(:disabled) {
+.btn:not(.btn-primary):hover:not(:disabled) {
   background: #e6e9ef;
 }
 
@@ -2141,7 +2141,7 @@ textarea {
 
 /* 다음 할 일 막대 */
 .case-main {
-  padding-bottom: calc(var(--next-h) + 12px);
+  padding-bottom: calc(var(--next-h) + 40px);
 }
 
 .next-bar {
@@ -2199,6 +2199,10 @@ textarea {
 @media (max-width: 900px) {
   .hero-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 막대가 세로로 쌓여 높아지므로 본문 끝 여백도 늘린다 */
+  .case-main {
+    padding-bottom: 200px;
   }
   .next-bar {
     flex-direction: column;
