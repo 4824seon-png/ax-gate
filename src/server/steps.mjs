@@ -986,7 +986,13 @@ export function normalizeDocuments(input, context = { departments: [] }) {
   const summary = clip(input.summary, 600);
   if (summary === "") throw badModelOutput();
   const departments = Array.isArray(context.departments) ? context.departments : [];
-  const raw = unwrapJson(input.requests);
+  let raw;
+  try {
+    raw = unwrapJson(input.requests);
+  } catch (err) {
+    if (context.lenient !== true) throw err;
+    raw = [];
+  }
   const byId = new Map();
   for (const item of Array.isArray(raw) ? raw : []) {
     if (!isObject(item) || typeof item.departmentId !== "string") continue;
@@ -1008,6 +1014,16 @@ export async function runDocuments(body, deps = {}) {
   const callTool = deps.callTool ?? defaultCallTool;
   const req = validateDocumentsRequest(body);
   const { system, user } = buildDocumentsPrompt(req);
-  const { input, meta } = await callTool({ step: "documents", model: MODEL_SMART, system, user, tool: DOCUMENTS_TOOL, maxTokens: MAX_TOKENS.documents });
-  return { ...normalizeDocuments(input, { departments: req.departments, caseObj: req.caseObj }), meta };
+  // 모델이 requests를 깨진 JSON 문자열로 돌려주는 일이 있다(문장 안의 따옴표를 이스케이프하지 않은 경우).
+  // 형식 오류면 한 번 더 요청하고, 그래도 깨져 있으면 요약은 살리고 요청서는 규칙 문장으로 채운다(drafted: "template").
+  const ATTEMPTS = 2;
+  for (let attempt = 1; ; attempt += 1) {
+    const { input, meta } = await callTool({ step: "documents", model: MODEL_SMART, system, user, tool: DOCUMENTS_TOOL, maxTokens: MAX_TOKENS.documents });
+    try {
+      const last = attempt >= ATTEMPTS;
+      return { ...normalizeDocuments(input, { departments: req.departments, caseObj: req.caseObj, lenient: last }), meta: { ...meta, attempts: attempt } };
+    } catch (err) {
+      if (attempt >= ATTEMPTS || !(err instanceof ApiError) || err.code !== "refusal") throw err;
+    }
+  }
 }

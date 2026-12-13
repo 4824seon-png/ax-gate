@@ -1316,3 +1316,38 @@ test("정규화: 중첩 값이 JSON 문자열로 와도 풀어 쓰고, 풀 수 �
   const dropped = normalizeRegistry({ matches: [{ ...matches[0], sameInputKind: "false" }] }, ["reg-01"], steps);
   assert.deepEqual(dropped.matches, []);
 });
+
+test("요청서: requests가 깨진 JSON 문자열이면 한 번 더 요청하고, 다시 깨지면 요약은 살리고 규칙 문장으로 채운다", async () => {
+  const { runDocuments } = await import("../src/server/steps.mjs");
+  const body = {
+    case: { id: "t-1", title: "테스트 봇", team: "CS운영팀", kind: "promote", form: {}, description: "설명" },
+    summary: "요약",
+    steps: [],
+    tier: 2,
+    tierReasons: [],
+    verdict: "conditional",
+    verdictLabel: "조건부 승격",
+    conditions: [],
+    retroactive: [],
+    cost: { netSavingKrw: 1, paybackMonths: 1, monthlyAiKrw: 1 },
+    registry: { recommendation: "new", matches: [] },
+    registryEntries: [],
+    departments: [{ id: "security", name: "정보보안팀", reasons: ["이유"], checks: ["확인"] }],
+    reviewerNote: "",
+  };
+  const meta = { model: "m", inputTokens: 1, outputTokens: 1, latencyMs: 1 };
+  const broken = { summary: "심사 요약", requests: '[{"departmentId":"security","message":"그는 "승인"이라고 했다"}]' };
+  const good = { summary: "심사 요약", requests: [{ departmentId: "security", message: "확인 부탁드립니다." }] };
+
+  let calls = 0;
+  const retried = await runDocuments(body, { callTool: async () => ({ input: (calls += 1) === 1 ? broken : good, meta }) });
+  assert.equal(calls, 2);
+  assert.equal(retried.requests[0].drafted, "ai");
+  assert.equal(retried.meta.attempts, 2);
+
+  calls = 0;
+  const fallback = await runDocuments(body, { callTool: async () => ((calls += 1), { input: broken, meta }) });
+  assert.equal(calls, 2);
+  assert.equal(fallback.summary, "심사 요약");
+  assert.equal(fallback.requests[0].drafted, "template");
+});
