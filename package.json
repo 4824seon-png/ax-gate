@@ -1,0 +1,17 @@
+{
+  "name": "ax-gate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AX 게이트: 개인 AI 봇의 팀 도입 심사를 준비하는 에이전트 (해커톤 데모)",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "dev": "node scripts/dev-server.mjs",
+    "package": "python scripts/package.py",
+    "cache": "node scripts/build-cache.mjs"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.0.0",
+    "@aws-sdk/client-dynamodb": "^3.0.0"
+  }
+}

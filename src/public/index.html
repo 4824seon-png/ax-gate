@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>AX 게이트 — 팀 승격 관문 심사</title>
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<button type="button" class="skip-link no-print" id="skip-link">본문으로 건너뛰기</button>
+
+<header class="topbar no-print">
+  <div class="topbar-inner">
+    <a class="brand" href="#/queue" aria-label="AX 게이트 심사 큐로 가기">
+      <span class="brand-mark" aria-hidden="true">AX</span>
+      <span class="brand-text">
+        <span class="brand-name">AX 게이트</span>
+        <span class="brand-sub">개인 봇의 팀 승격 관문 심사</span>
+      </span>
+    </a>
+    <nav class="nav" aria-label="주 메뉴">
+      <a href="#/queue" data-nav="queue">심사 큐</a>
+      <a href="#/registry" data-nav="registry">대장</a>
+      <a href="#/assumptions" data-nav="assumptions">가정값</a>
+      <a href="#/about" data-nav="about">소개</a>
+    </nav>
+    <div class="topbar-tools">
+      <fieldset class="mode-switch">
+        <legend>실행 방식</legend>
+        <label><input type="radio" name="run-mode" id="mode-live" value="live" checked> 실시간 호출</label>
+        <label><input type="radio" name="run-mode" id="mode-cache" value="cache"> 사전 계산 결과</label>
+      </fieldset>
+      <button type="button" class="btn btn-small btn-danger-outline" id="reset-all">전체 초기화</button>
+    </div>
+  </div>
+</header>
+
+<main id="app" tabindex="-1">
+  <p class="loading">화면을 불러오는 중입니다…</p>
+  <noscript><p class="alert alert-danger">이 도구는 자바스크립트가 켜져 있어야 동작합니다.</p></noscript>
+</main>
+
+<div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
+
+<footer class="disclaimer">참고 기준이며 법률 자문이 아닙니다 · 심사 담당 팀, 장면, 시드 데이터는 가상의 설정입니다</footer>
+</body>
+</html>
