@@ -391,7 +391,7 @@ function buildRetroactive(facts, env, scanResult) {
   if ((env.personal || env.wasPersonal) && facts.personal_data.value === "yes") {
     items.push(
       "개인 계정·키로 이미 보낸 이용자 데이터의 범위 확인",
-      "해당 키 폐기 후 재발급",
+      "개인 키·계정 공유 중단, 회사 관리 키로 재발급",
       "제공사의 데이터 보관·학습 사용 설정 확인",
     );
     if (env.personal) items.push("기업용 계정 전환 전까지 사용 중지");

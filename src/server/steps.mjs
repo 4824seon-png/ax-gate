@@ -794,7 +794,7 @@ const DOCUMENTS_SYSTEM = `당신은 AI 도입 심사 담당자의 문서 작성�
 [출력]
 - 결과는 record_documents 도구로만 기록한다. 한국어로, 사내 문서의 평이한 문체("…합니다")로 쓴다.
 - 판정 이름은 <assessment>에 적힌 표현을 글자 그대로 쓴다. 예를 들어 "조건부 승격"을 "조건부 승인"으로 바꿔 쓰지 않는다.
-- summary: 심사 결과 요약 3문장 이내(전체 250자 이내). 판정, 그 핵심 이유, 가장 중요한 조건을 담는다.
+- summary: 심사 결과 요약 3문장 이내(전체 250자 이내). 판정, 그 핵심 이유, 가장 중요한 조건을 담는다. 판정의 이유는 <assessment>의 "판정 이유"에 적힌 것만 쓰고, 적혀 있지 않으면 이유를 추측해 쓰지 않는다.
 - requests: <departments>의 부서마다 하나씩, departmentId는 <department id="…">의 id를 그대로 적는다.
   - message: 그 부서 담당자에게 보낼 확인 요청서 초안, 5문장 이내(전체 400자 이내).
   - 첫 문장에 신청 건 제목과 신청 팀, 왜 이 부서에 보내는지(<department>의 "보내는 이유")를 쓴다.
@@ -877,6 +877,7 @@ export function validateDocumentsRequest(body) {
     tierReasons: maskedList(body.tierReasons, 12, 300),
     verdict: body.verdict,
     verdictLabel: maskedClip(body.verdictLabel, 40),
+    verdictReason: maskedClip(body.verdictReason, 400),
     conditions: maskedList(body.conditions, 12, 300),
     retroactive: maskedList(body.retroactive, 12, 300),
     cost: {
@@ -894,6 +895,10 @@ export function validateDocumentsRequest(body) {
 function bulletLines(items, max) {
   return items.length === 0 ? "(없음)" : items.map((item) => `- ${safeLine(item, max)}`).join("\n");
 }
+
+// 프롬프트에는 내부 코드값 대신 사람이 읽는 말을 넣는다(초안 문장에 "(merge)" 같은 코드값이 섞이지 않도록).
+const RECOMMENDATION_TEXT = { reuse: "기존 봇 재사용", merge: "통합 협의(일부 단계가 겹침)", new: "신규 등록(겹치는 봇 없음)" };
+const OVERLAP_TEXT = { duplicate: "중복", partial: "일부 겹침", none: "겹침 없음" };
 
 const won = (n) => (n === null ? "(계산 값 없음)" : `${count(Math.round(n))}원`);
 
@@ -920,7 +925,8 @@ export function buildDocumentsPrompt(req) {
     `보안 등급: Tier ${req.tier}`,
     "등급 사유:",
     bulletLines(req.tierReasons, 300),
-    `판정: ${safeLine(req.verdictLabel, 40) || req.verdict} (${req.verdict})`,
+    `판정: ${safeLine(req.verdictLabel, 40) || req.verdict}`,
+    `판정 이유(규칙 계산): ${safeLine(req.verdictReason, 400) || "(담당자가 직접 고른 판정. 이유를 지어내지 않는다)"}`,
     "승격 조건:",
     bulletLines(req.conditions, 300),
     "소급 조치:",
@@ -928,7 +934,7 @@ export function buildDocumentsPrompt(req) {
     `월 순절감액: ${won(req.cost.netSavingKrw)}`,
     `회수 기간: ${payback}`,
     `월 AI 비용: ${won(req.cost.monthlyAiKrw)}`,
-    `대장 대조 권고: ${req.registry.recommendation}`,
+    `대장 대조 권고: ${RECOMMENDATION_TEXT[req.registry.recommendation] ?? req.registry.recommendation}`,
   ].join("\n");
 
   const parts = [
@@ -952,7 +958,7 @@ export function buildDocumentsPrompt(req) {
   if (req.registry.matches.length > 0) {
     const entries = req.registry.matches.map((m) =>
       registryEntryBlock(req.entryById.get(m.registryId), [
-        `겹침 종류: ${m.overlap}`,
+        `겹침 종류: ${OVERLAP_TEXT[m.overlap] ?? m.overlap}`,
         `겹치는 단계: ${m.overlappingSteps.map((s) => safeLine(s, 60)).filter(Boolean).join(" / ") || "(없음)"}`,
         `겹친다고 본 이유: ${safeLine(m.reason, 300) || "(없음)"}`,
       ]),

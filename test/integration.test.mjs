@@ -320,7 +320,7 @@ test("case-01: 모의 extract 로 Tier 3, 키 폐기 포함 소급 조치, backu
   assert.deepEqual(a.retroactive, [
     "프롬프트·스크립트에 적힌 키 즉시 폐기",
     "개인 계정·키로 이미 보낸 이용자 데이터의 범위 확인",
-    "해당 키 폐기 후 재발급",
+    "개인 키·계정 공유 중단, 회사 관리 키로 재발급",
     "제공사의 데이터 보관·학습 사용 설정 확인",
     "기업용 계정 전환 전까지 사용 중지",
   ]);
@@ -373,7 +373,7 @@ test("case-01: 담당자가 계정을 enterprise, 도구를 Claude 기업용으�
   assert.deepEqual(fixed.retroactive, [
     "프롬프트·스크립트에 적힌 키 즉시 폐기",
     "개인 계정·키로 이미 보낸 이용자 데이터의 범위 확인",
-    "해당 키 폐기 후 재발급",
+    "개인 키·계정 공유 중단, 회사 관리 키로 재발급",
     "제공사의 데이터 보관·학습 사용 설정 확인",
   ]);
   assert.ok(!fixed.conditions.includes("기업용 계정으로 전환"));
@@ -747,4 +747,73 @@ test("캐시: case-01 의 사전 계산 결과로도 Tier 3 이 나온다(시연
   assert.equal(a.facts.personal_data.origin, "scan");
   assert.equal(a.retroactive[0], "프롬프트·스크립트에 적힌 키 즉시 폐기");
   assert.ok(a.questions.some((q) => q.id === "form:backupOwner"));
+});
+
+// ───────── 사전 계산 요청서: 수정 조합 초안과 회신 메모(logic.js) ─────────
+
+test("사전 계산 요청서: case-01의 수정 조합 초안은 지금의 규칙이 내는 조건과 서명이 같다", async () => {
+  const cachePath = fileURLToPath(new URL("../src/public/data/cache.js", import.meta.url));
+  if (!existsSync(cachePath)) return;
+  const { CACHE } = await import(pathToFileURL(cachePath).href);
+  const { buildDocumentsRequest, documentsSignature, pickCachedDocuments } = await import("../src/public/logic.js");
+  const entry = CACHE["case-01"];
+  const c = byId("case-01");
+  const assumptions = { ...DEFAULT_ASSUMPTIONS, approvedTools: APPROVED_TOOLS, registryEntries: REGISTRY };
+  const signatureFor = (overrides) => {
+    const assessment = evaluate(c, scan(c), entry.extract, entry.registry, overrides, assumptions);
+    return documentsSignature(
+      buildDocumentsRequest({
+        casePayload: c,
+        extract: entry.extract,
+        registry: entry.registry,
+        assessment,
+        verdict: assessment.suggestedVerdict,
+        verdictLabels: VERDICTS,
+        entries: REGISTRY,
+        reviewerNote: "",
+      }),
+    );
+  };
+  // 수정 없음 → 기준 초안, 시연 경로(대체 담당자 답변 + 기업용 계정) → 그 조건으로 쓴 초안
+  assert.equal(pickCachedDocuments(entry, signatureFor({})).exact, true);
+  assert.equal(pickCachedDocuments(entry, signatureFor({})).result, entry.documents);
+  for (const form of [{ backupOwner: "B" }, { accountType: "enterprise" }, { accountType: "enterprise", backupOwner: "대리 C" }]) {
+    const picked = pickCachedDocuments(entry, signatureFor({ form }));
+    assert.equal(picked.exact, true, JSON.stringify(form));
+    assert.notEqual(picked.result, entry.documents);
+    assert.equal(picked.result.requests.length, 4);
+  }
+  // 기업용으로 고친 뒤의 초안은 Tier 3이나 "전환 전까지 사용 중지"를 말하지 않는다.
+  const after = pickCachedDocuments(entry, signatureFor({ form: { accountType: "enterprise", backupOwner: "B" } })).result;
+  const text = `${after.summary} ${after.requests.map((r) => r.message).join(" ")}`;
+  assert.doesNotMatch(text, /Tier 3|사용을? 중지/);
+  // 미리 써 두지 않은 조합(사실을 고침)은 기준 초안을 쓰되 exact 가 아니다.
+  const other = pickCachedDocuments(entry, signatureFor({ facts: { customer_facing: "no" } }));
+  assert.equal(other.exact, false);
+  assert.equal(other.result, entry.documents);
+});
+
+test("사전 계산 요청서: 초안 문장에 내부 코드값이 섞이지 않는다", async () => {
+  const cachePath = fileURLToPath(new URL("../src/public/data/cache.js", import.meta.url));
+  if (!existsSync(cachePath)) return;
+  const { CACHE } = await import(pathToFileURL(cachePath).href);
+  for (const [id, entry] of Object.entries(CACHE)) {
+    for (const docs of [entry.documents, ...(entry.documentVariants ?? []).map((v) => v.documents)]) {
+      const text = `${docs.summary} ${docs.requests.map((r) => r.message).join(" ")}`;
+      assert.doesNotMatch(text, /\((?:merge|reuse|new|partial|duplicate|conditional|promote|pilot|reject|register_only)\)|personal_key|owner:/, id);
+    }
+  }
+});
+
+test("부서 회신 메모: 조건·반려 사유는 회신이 기록된 부서에만 붙고 수정 기록에 남는다", async () => {
+  const { setDepartmentReplyNote } = await import("../src/public/logic.js");
+  const dept = { id: "privacy", name: "개인정보보호 담당(법무팀)" };
+  let review = emptyReview();
+  assert.equal(setDepartmentReplyNote(review, dept, "가리기 적용 후", "t0"), review);
+  review = setDepartmentReply(review, dept, "conditional", "t1");
+  const noted = setDepartmentReplyNote(review, dept, "  가리기 적용 확인 후 사용  ", "t2");
+  assert.equal(noted.replies.privacy.note, "가리기 적용 확인 후 사용");
+  assert.equal(noted.replies.privacy.status, "conditional");
+  assert.match(noted.edits.at(-1).text, /조건: 가리기 적용 확인 후 사용/);
+  assert.equal(setDepartmentReplyNote(noted, dept, "가리기 적용 확인 후 사용", "t3"), noted);
 });

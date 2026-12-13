@@ -3,6 +3,7 @@
 // HTTP를 거치지 않고 핸들러를 직접 부른다. 로컬 AWS 자격 증명으로 실제 모델을 호출하므로 비용이 든다(건당 3~4회).
 // 사용: node scripts/build-cache.mjs              전체 생성
 //       node scripts/build-cache.mjs --only case-01   한 건만 다시 만들어 기존 파일에 합친다
+//       node scripts/build-cache.mjs --documents-only  추출·대장 결과는 그대로 두고 요청서 초안만 다시 만든다(건당 1회 + 변형 수)
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,11 +13,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_PATH = join(root, "src", "public", "data", "cache.js");
 
 function parseArgs(argv) {
-  const args = { only: null };
+  const args = { only: null, documentsOnly: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--only") {
       args.only = argv[i + 1] ?? null;
       i += 1;
+    } else if (argv[i] === "--documents-only") {
+      args.documentsOnly = true;
     } else if (argv[i].startsWith("--only=")) {
       args.only = argv[i].slice("--only=".length);
     } else {
@@ -56,6 +59,15 @@ async function callApi(handler, path, payload) {
   return body;
 }
 
+// 담당자가 값을 고친 뒤의 요청서도 미리 만들어 둘 조합. 시연 경로(case-01: 대체 담당자 답변, 계정 종류를 기업용으로 수정)를 덮는다.
+const DOCUMENT_VARIANTS = {
+  "case-01": [
+    { form: { backupOwner: "B" } },
+    { form: { accountType: "enterprise" } },
+    { form: { accountType: "enterprise", backupOwner: "B" } },
+  ],
+};
+
 const asCached = (result) => ({ ...result, meta: { ...result.meta, cached: true } });
 
 /**
@@ -91,13 +103,14 @@ async function main() {
   for (const needed of ["src/shared/rules.js", "src/public/data/seeds.js"]) {
     if (!existsSync(join(root, needed))) throw new Error(`${needed} 파일이 없습니다. 먼저 만들어야 합니다.`);
   }
-  const [{ createHandler }, llm, { scan }, rules, pricing, seeds] = await Promise.all([
+  const [{ createHandler }, llm, { scan }, rules, pricing, seeds, logic] = await Promise.all([
     import("../src/index.mjs"),
     import("../src/server/llm.mjs"),
     import("../src/shared/scanner.js"),
     import("../src/shared/rules.js"),
     import("../src/shared/pricing.js"),
     import("../src/public/data/seeds.js"),
+    import("../src/public/logic.js"),
   ]);
   // 실제 모델을 그대로 호출하되, 형식이 불완전할 때 원인을 적을 수 있게 마지막 원응답을 기억해 둔다.
   let lastRawInput = null;
@@ -125,7 +138,7 @@ async function main() {
   if (targets.length === 0) throw new Error(`시드에 없는 건입니다: ${args.only}`);
 
   // --only이면 기존 결과 위에 덮어쓴다(이번에 실패한 건은 이전 결과 유지). 전체 생성은 형식이 바뀌었을 수 있어 새로 만든다.
-  const existing = args.only ? await loadExistingCache() : {};
+  const existing = args.only || args.documentsOnly ? await loadExistingCache() : {};
   const caseIds = new Set(CASES.map((c) => c.id));
   const cache = Object.fromEntries(Object.entries(existing).filter(([id]) => caseIds.has(id)));
 
@@ -134,42 +147,52 @@ async function main() {
     const started = Date.now();
     try {
       const scanResult = scan(caseObj);
-      const extract = await callApi(handler, "/api/extract", { case: caseObj });
-      const registry = await callApi(handler, "/api/registry", {
-        case: caseObj,
-        extract: { summary: extract.summary, steps: extract.steps },
-        registry: REGISTRY,
-      });
-      const assessment = rules.evaluate(caseObj, scanResult, extract, registry, {}, assumptions);
-      const documents = await callApi(handler, "/api/documents", {
-        case: caseObj,
-        summary: extract.summary,
-        steps: extract.steps,
-        tier: assessment.tier,
-        tierReasons: assessment.tierReasons,
-        verdict: assessment.suggestedVerdict,
-        verdictLabel: rules.VERDICTS[assessment.suggestedVerdict],
-        conditions: assessment.conditions,
-        retroactive: assessment.retroactive,
-        cost: {
-          netSavingKrw: assessment.cost.netSavingKrw,
-          paybackMonths: assessment.cost.paybackMonths,
-          monthlyAiKrw: assessment.cost.monthlyAiKrw,
-        },
-        registry: { recommendation: registry.recommendation, matches: registry.matches },
-        registryEntries: REGISTRY,
-        departments: assessment.departments,
-        reviewerNote: "",
-      });
-      const problems = documentProblems(documents, assessment.departments);
-      if (problems.length > 0) {
-        throw new Error(`문서 초안이 불완전합니다(${problems.join(", ")}). 모델 원응답 구조: ${shapeOf(lastRawInput)}`);
+      const reuse = args.documentsOnly ? existing[caseObj.id] : null;
+      if (args.documentsOnly && (!reuse?.extract || !reuse?.registry)) throw new Error("기존 추출·대장 결과가 없어 요청서만 다시 만들 수 없습니다.");
+      const extract = reuse ? reuse.extract : await callApi(handler, "/api/extract", { case: caseObj });
+      const registry = reuse
+        ? reuse.registry
+        : await callApi(handler, "/api/registry", {
+            case: caseObj,
+            extract: { summary: extract.summary, steps: extract.steps },
+            registry: REGISTRY,
+          });
+      // 화면과 같은 방식으로 요청 본문을 만든다(담당자 수정은 신청서 값 위에 덮어쓴다).
+      const draft = async (overrides) => {
+        const assessed = rules.evaluate(caseObj, scanResult, extract, registry, overrides, assumptions);
+        const body = logic.buildDocumentsRequest({
+          casePayload: { ...caseObj, form: { ...caseObj.form, ...(overrides.form ?? {}) } },
+          extract,
+          registry,
+          assessment: assessed,
+          verdict: assessed.suggestedVerdict,
+          verdictLabels: rules.VERDICTS,
+          entries: REGISTRY,
+          reviewerNote: "",
+        });
+        const result = await callApi(handler, "/api/documents", body);
+        const problems = documentProblems(result, assessed.departments);
+        if (problems.length > 0) {
+          throw new Error(`문서 초안이 불완전합니다(${problems.join(", ")}). 모델 원응답 구조: ${shapeOf(lastRawInput)}`);
+        }
+        return { assessed, signature: logic.documentsSignature(body), documents: asCached(result) };
+      };
+      const base = await draft({});
+      const assessment = base.assessed;
+      const documentVariants = [];
+      for (const overrides of DOCUMENT_VARIANTS[caseObj.id] ?? []) {
+        const v = await draft(overrides);
+        documentVariants.push({ overrides, signature: v.signature, documents: v.documents });
+        console.log(`  변형 ${JSON.stringify(overrides.form)}: Tier ${v.assessed.tier}, 조건 ${v.assessed.conditions.length}개, 부서 ${v.assessed.departments.length}곳`);
       }
       cache[caseObj.id] = {
-        extract: asCached(extract),
-        registry: asCached(registry),
-        documents: asCached(documents),
-        generatedAt: new Date().toISOString(),
+        extract: reuse ? reuse.extract : asCached(extract),
+        registry: reuse ? reuse.registry : asCached(registry),
+        documents: base.documents,
+        documentsSignature: base.signature,
+        ...(documentVariants.length > 0 ? { documentVariants } : {}),
+        generatedAt: reuse?.generatedAt ?? new Date().toISOString(),
+        ...(reuse ? { documentsGeneratedAt: new Date().toISOString() } : {}),
       };
       console.log(
         `완료 ${caseObj.id}: Tier ${assessment.tier}, 판정 제안 ${assessment.suggestedVerdict}, 대장 ${registry.recommendation}, 부서 ${assessment.departments.map((d) => d.id).join("/") || "없음"}, 근거 검증 ${extract.meta.verify?.checked ?? 0}개 중 탈락 ${extract.meta.verify?.rejected ?? 0}개 (${Date.now() - started}ms)`,

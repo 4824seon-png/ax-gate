@@ -236,14 +236,21 @@ async function runAiStep(caseId, step) {
     });
   }
 
-  const cached = cacheFor(caseId, step);
+  let cached = cacheFor(caseId, step);
+  // 요청서는 이번 확정과 같은 조건(등급·조건·부서)으로 미리 써 둔 초안이 있으면 그것을 쓴다.
+  let cacheExtra = {};
+  if (step === "documents") {
+    const pick = L.pickCachedDocuments(isObject(CACHE) ? CACHE[caseId] : null, L.documentsSignature(body));
+    cached = pick.result;
+    cacheExtra = { exact: pick.exact };
+  }
   let result = null;
   let info;
   if (state.mode === "cache") {
     if (cached) {
       await sleep(300); // 단계가 넘어가는 것이 보이도록 잠깐 둔다
       result = cached;
-      info = { source: "cache", reason: "mode" };
+      info = { source: "cache", reason: "mode", ...cacheExtra };
     } else {
       info = {
         source: "error",
@@ -262,7 +269,7 @@ async function runAiStep(caseId, step) {
       const code = err && typeof err.code === "string" ? err.code : "server";
       if (cached) {
         result = cached;
-        info = { source: "cache", reason: "error", error: message, code };
+        info = { source: "cache", reason: "error", error: message, code, ...cacheExtra };
       } else {
         info = { source: "error", error: message.replace(/\s*사전 계산 결과를 사용합니다\.\s*$/, ""), code };
       }
@@ -491,7 +498,7 @@ function onRegister(caseId) {
   for (const key of ["name", "team", "owner", "tool", "description"]) entry[key] = maskText(entry[key]).text;
   entry.steps = entry.steps.map((s) => maskText(s).text);
   const at = nowIso();
-  state.registry = [...state.registry.filter((r) => r.entry.id !== id), { entry, caseId, registeredAt: at, verdict: confirmed.verdict }];
+  state.registry = [...state.registry.filter((r) => r.entry.id !== id), { entry, caseId, registeredAt: at, verdict: confirmed.verdict, openConditions: confirmed.assessment.conditions.length }];
   saveJson(KEYS.registry, state.registry);
   setReview(
     caseId,
@@ -510,6 +517,15 @@ function onDepartmentReply(caseId, dept, status) {
   const next = L.setDepartmentReply(review, dept, status, nowIso());
   if (next === review) return;
   setReview(caseId, L.appendLog(next, { at: nowIso(), no: 7, actor: "human", text: `${dept.name} 회신 기록: ${L.REPLY_LABELS[status]}`, kind: status === "rejected" ? "warn" : "ok" }));
+  render();
+}
+
+function onDepartmentReplyNote(caseId, dept, note) {
+  const review = getReview(caseId);
+  if (!review.confirmed || runtime.run) return;
+  const next = L.setDepartmentReplyNote(review, dept, maskText(note).text, nowIso());
+  if (next === review) return;
+  setReview(caseId, next);
   render();
 }
 
@@ -1103,7 +1119,7 @@ function aiMetaBlock(step, ctx) {
 function secScan(ctx) {
   const { review, scanResult, caseObj } = ctx;
   if (!review.scanDone) {
-    return panel(1, ctx, {}, pendingNote(ctx, "scan", "'심사 시작'을 누르면 브라우저가 자유 서술·프롬프트·샘플에서 키, 이메일, 전화번호를 정규식으로 찾습니다. 모델은 쓰지 않습니다."));
+    return panel(1, ctx, {}, pendingNote(ctx, "scan", "'심사 시작'을 누르면 브라우저가 자유 서술·프롬프트·샘플에서 키·토큰, 이메일·전화번호·주민등록번호·카드번호, 사내 인프라 정보(사설 IP, 사내 도메인, 접속 주소)를 정규식으로 찾습니다. 모델은 쓰지 않습니다."));
   }
   const mismatch = L.describeMismatch(scanResult, FINDING_LABELS);
   const secrets = L.describeSecrets(scanResult, FINDING_LABELS);
@@ -1438,7 +1454,7 @@ function secReview(ctx) {
           { id: "ov-accountType", disabled: locked, onchange: (e) => onFormEdit(id, "accountType", e.target.value) },
           Object.entries(L.ACCOUNT_LABELS).map(([value, label]) => h("option", { value, selected: form.accountType === value }, label)),
         ),
-        h("p", { class: "hint" }, `신청서 값: ${L.ACCOUNT_LABELS[caseObj.form?.accountType] ?? L.ACCOUNT_LABELS.none}`),
+        h("p", { class: "hint" }, `신청서 값: ${L.ACCOUNT_LABELS[caseObj.form?.accountType] ?? L.ACCOUNT_LABELS.none} · 신청자가 전환을 마친 것을 확인했을 때 고칩니다. 이미 보낸 데이터에 대한 소급 조치는 고쳐도 남습니다.`),
       ),
       h(
         "div",
@@ -1533,8 +1549,11 @@ function secDocuments(ctx) {
     ctx,
     { actor },
     aiMetaBlock("documents", ctx),
-    info?.source === "cache" && edited
+    info?.source === "cache" && edited && info.exact !== true
       ? h("p", { class: "alert alert-warn" }, "사전 계산 결과는 수정 전의 규칙 제안을 기준으로 만든 초안입니다. 담당자가 고친 값·판정·메모는 이 초안 문장에 반영되지 않았습니다(표와 수치는 반영됩니다).")
+      : null,
+    info?.source === "cache" && info.exact === true && edited
+      ? h("p", { class: "muted small" }, "담당자가 고친 값과 같은 조건(등급·승격 조건·검토 부서)으로 미리 만들어 둔 초안입니다.")
       : null,
     info?.source === "cache" && !edited && (review.stepInfo.extract?.source !== "cache" || review.stepInfo.registry?.source !== "cache")
       ? h("p", { class: "alert alert-warn" }, "이 초안은 사전 계산 당시의 추출·대장 대조 결과로 쓴 문장입니다. 이번 심사의 판정·겹치는 봇과 다를 수 있으며, 판정과 조건은 보고서의 표가 기준입니다.")
@@ -1693,7 +1712,26 @@ function secReport(ctx) {
             },
             L.REPLY_LABELS[status],
           );
-        return h("span", { class: "seg", role: "group", "aria-label": `${d.name} 회신` }, btn("approved"), btn("conditional"), btn("rejected"));
+        const noteId = `reply-note-${d.id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+        const needsNote = current === "conditional" || current === "rejected";
+        return h(
+          "span",
+          { class: "reply-box" },
+          h("span", { class: "seg", role: "group", "aria-label": `${d.name} 회신` }, btn("approved"), btn("conditional"), btn("rejected")),
+          needsNote
+            ? h("input", {
+                type: "text",
+                id: noteId,
+                class: "reply-note",
+                maxlength: 200,
+                disabled: busy,
+                value: review.replies?.[d.id]?.note ?? "",
+                placeholder: current === "rejected" ? "반려 사유(부서가 회신한 내용)" : "조건(예: 가리기 적용 확인 후 사용)",
+                "aria-label": `${d.name} ${current === "rejected" ? "반려 사유" : "조건"}`,
+                onchange: (e) => onDepartmentReplyNote(caseObj.id, d, e.target.value),
+              })
+            : null,
+        );
       }),
     ),
     h(
@@ -1728,7 +1766,7 @@ function secReport(ctx) {
             ? `회신을 기다리는 부서 ${gate.pending.length}곳(${gate.pending.map((d) => d.name).join(", ")})이 승인해야 등록할 수 있습니다.`
           : registered
             ? ["대장에 등록됨. ", h("a", { href: "#/registry" }, "대장 보기")]
-            : `등록하면 Tier ${confirmed.assessment.tier}, 확정 판정에 맞는 범위로 대장에 추가됩니다.`,
+            : `등록하면 Tier ${confirmed.assessment.tier}, 확정 판정에 맞는 범위로 대장에 추가됩니다.${confirmed.assessment.conditions.length > 0 ? ` 승격 조건 ${confirmed.assessment.conditions.length}개는 대장에 "이행 확인 전"으로 함께 표시됩니다.` : ""}`,
       ),
     ),
     busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 요청서 초안을 만드는 중입니다. 끝나면 요약과 부서별 요청서가 채워집니다.") : null,
@@ -1912,6 +1950,13 @@ function viewRegistry() {
         ? [
             badge("화면 등록", "info"),
             h("span", { class: "muted small" }, ` ${L.fmtDateTime(record.registeredAt)}`),
+            record.verdict
+              ? h(
+                  "div",
+                  { class: "small" },
+                  `${VERDICTS[record.verdict] ?? record.verdict}${record.openConditions > 0 ? ` · 조건 ${record.openConditions}개 이행 확인 전` : ""}`,
+                )
+              : null,
             sourceCase ? [" ", h("a", { href: `#/case/${encodeURIComponent(sourceCase.id)}` }, "심사 보기")] : null,
           ]
         : badge("시드", "neutral"),

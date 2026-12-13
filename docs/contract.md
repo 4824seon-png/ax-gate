@@ -26,7 +26,7 @@ src/                      ← 이 폴더가 그대로 Lambda zip의 루트가 �
   shared/pricing.js       모델 단가표와 가정값
   public/index.html, app.js, styles.css
   public/data/seeds.js    심사 대상 8건, 대장, 승인 도구 목록
-  public/data/cache.js    8건의 사전 계산 결과(생성 파일)
+  public/data/cache.js    8건의 사전 계산 결과(생성 파일). 건마다 extract, registry, documents, documentsSignature, (있으면) documentVariants[{ overrides, signature, documents }]
 test/*.test.mjs           node --test
 scripts/package.py        src/ → build/function.zip
 scripts/dev-server.mjs    핸들러를 로컬 HTTP(포트 8787)로 감싼다
@@ -148,7 +148,7 @@ export const FACT_KEYS = ["personal_data", "unreleased_data", "customer_facing",
 
 ### 2.6 DocsResult — `POST /api/documents`
 
-요청 `{ case: Case, summary, steps, tier, tierReasons, verdict, verdictLabel, conditions, retroactive, cost: { netSavingKrw, paybackMonths, monthlyAiKrw }, registry: { recommendation, matches }, registryEntries: RegistryEntry[], departments: Assessment.departments, reviewerNote }` → 응답:
+요청 `{ case: Case, summary, steps, tier, tierReasons, verdict, verdictLabel, verdictReason, conditions, retroactive, cost: { netSavingKrw, paybackMonths, monthlyAiKrw }, registry: { recommendation, matches }, registryEntries: RegistryEntry[], departments: Assessment.departments, reviewerNote }` → 응답:
 
 ```js
 {
@@ -214,7 +214,7 @@ Tier 1: 그 외
 
 ### 3.4 소급 조치와 승격 조건
 
-- `retroactive`: `personal`이고 personal_data 값이 `"yes"`이면 ["개인 계정·키로 이미 보낸 이용자 데이터의 범위 확인", "해당 키 폐기 후 재발급", "제공사의 데이터 보관·학습 사용 설정 확인", "기업용 계정 전환 전까지 사용 중지"]. `scanResult.hasSecret`이면 "프롬프트·스크립트에 적힌 키 즉시 폐기"를 맨 앞에 추가.
+- `retroactive`: `personal`이고 personal_data 값이 `"yes"`이면 ["개인 계정·키로 이미 보낸 이용자 데이터의 범위 확인", "개인 키·계정 공유 중단, 회사 관리 키로 재발급", "제공사의 데이터 보관·학습 사용 설정 확인", "기업용 계정 전환 전까지 사용 중지"]. `scanResult.hasSecret`이면 "프롬프트·스크립트에 적힌 키 즉시 폐기"를 맨 앞에 추가.
 - `conditions`: `personal` → "기업용 계정으로 전환" / 대체 담당자 미지정 → "대체 담당자 지정" / customer_facing 위험 && human_review 위험 → "이용자에게 나가기 전 사람 검토 단계 추가" / personal_data 위험 → "입력 전 개인정보 가리기 적용", "개인정보 처리위탁·국외이전 해당 여부 확인" / registry 권고가 merge → "겹치는 단계의 통합 협의" / `scanResult.hasInternalInfo` → "사내 인프라 정보(호스트·IP·접속 문자열)를 입력에서 빼거나 가리기" / desiredScope가 team·dept·org → "월 비용 상한과 비용 부담 부서 지정" / dept·org → "부서 공용 사용 안내(입력 금지 데이터, 문의 창구) 배포" / org → "사용 기록 보관과 월 1회 품질 점검", "전사 배포 전 정보보안팀 정식 승인".
 
 ### 3.4.1 유관부서 라우팅

@@ -1786,3 +1786,18 @@ mark.masked {
 .request-card p {
   margin: 0 0 4px;
 }
+
+/* 부서 회신: 조건·반려 사유 입력 */
+.reply-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.reply-note {
+  min-width: 260px;
+  flex: 1 1 260px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.875rem;
+}

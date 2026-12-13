@@ -380,6 +380,9 @@ export function setFactOverride(review, key, value, before, now) {
   };
 }
 
+/** 수정 기록에 적는 신청서 항목 이름. */
+export const FORM_KEY_LABELS = { accountType: "계정 종류", backupOwner: "대체 담당자" };
+
 /**
  * 신청서 값(accountType, backupOwner)을 담당자가 고친다.
  * 신청서 원래 값과 같아지면 수정을 지운다.
@@ -388,8 +391,9 @@ export function setFormOverride(review, key, value, originalValue, now, valueLab
   const show = (v) => {
     const s = typeof v === "string" ? v.trim() : String(v ?? "");
     if (s === "") return "(미지정)";
-    return valueLabels && valueLabels[s] ? `${s}(${valueLabels[s]})` : s;
+    return valueLabels && valueLabels[s] ? valueLabels[s] : s;
   };
+  const label = FORM_KEY_LABELS[key] ?? key;
   const next = typeof value === "string" ? value.trim() : value;
   const original = typeof originalValue === "string" ? originalValue.trim() : originalValue;
   const hasOverride = Object.hasOwn(review.overrides.form, key);
@@ -399,10 +403,10 @@ export function setFormOverride(review, key, value, originalValue, now, valueLab
   let text;
   if (next === original) {
     delete form[key];
-    text = `${key}: 담당자 값 ${show(before)} → 신청서 값 ${show(original)}(되돌림)`;
+    text = `${label}: 담당자 값 ${show(before)} → 신청서 값 ${show(original)}(되돌림)`;
   } else {
     form[key] = next;
-    text = `${key}: ${hasOverride ? "담당자" : "신청서"} 값 ${show(before)} → 담당자 값 ${show(next)}`;
+    text = `${label}: ${hasOverride ? "담당자" : "신청서"} 값 ${show(before)} → 담당자 값 ${show(next)}`;
   }
   return {
     ...review,
@@ -479,6 +483,19 @@ export function setDepartmentReply(review, dept, status, now) {
     ...review,
     replies: { ...(review.replies ?? {}), [dept.id]: { status, at: now } },
     edits: [...review.edits, { at: now, text: `${dept.name} 회신: ${REPLY_LABELS[before]} → ${REPLY_LABELS[status]}` }],
+  };
+}
+
+/** 조건부 승인의 조건이나 반려 사유를 적는다. 회신이 기록된 부서에만 붙는다. */
+export function setDepartmentReplyNote(review, dept, note, now) {
+  const current = review.replies?.[dept.id];
+  if (!current || current.status === "pending") return review;
+  const next = typeof note === "string" ? note.trim().slice(0, 200) : "";
+  if ((current.note ?? "") === next) return review;
+  return {
+    ...review,
+    replies: { ...review.replies, [dept.id]: { ...current, note: next } },
+    edits: [...review.edits, { at: now, text: `${dept.name} ${current.status === "rejected" ? "반려 사유" : "조건"}: ${next === "" ? "(지움)" : next}` }],
   };
 }
 
@@ -624,6 +641,8 @@ export function buildDocumentsRequest({ casePayload, extract, registry, assessme
     tierReasons: assessment.tierReasons,
     verdict,
     verdictLabel: verdictLabels[verdict] ?? verdict,
+    // 규칙이 낸 제안 이유는 담당자가 그 제안대로 확정했을 때만 보낸다(다른 판정을 골랐다면 그 이유가 아니다).
+    verdictReason: verdict === assessment.suggestedVerdict && typeof assessment.verdictReason === "string" ? assessment.verdictReason : "",
     conditions: assessment.conditions,
     retroactive: assessment.retroactive,
     cost: {
@@ -636,6 +655,37 @@ export function buildDocumentsRequest({ casePayload, extract, registry, assessme
     departments: Array.isArray(assessment.departments) ? assessment.departments : [],
     reviewerNote: typeof reviewerNote === "string" ? reviewerNote : "",
   };
+}
+
+/**
+ * 요청서 초안의 내용을 좌우하는 값만 모은 서명. 사전 계산 결과 가운데 이번 확정과 같은 조건으로 쓴 초안을 찾는 데 쓴다.
+ * 등급·판정·조건·소급 조치·부서별 이유와 확인 항목·담당자 메모가 같으면 같은 문자열이 나온다.
+ */
+export function documentsSignature(body) {
+  const list = (v) => (Array.isArray(v) ? v.map((x) => String(x)) : []);
+  return JSON.stringify({
+    tier: body?.tier ?? null,
+    verdict: body?.verdict ?? "",
+    tierReasons: list(body?.tierReasons),
+    conditions: list(body?.conditions),
+    retroactive: list(body?.retroactive),
+    departments: (Array.isArray(body?.departments) ? body.departments : []).map((d) => [String(d?.id ?? ""), list(d?.reasons), list(d?.checks)]),
+    note: typeof body?.reviewerNote === "string" ? body.reviewerNote.trim() : "",
+  });
+}
+
+/**
+ * 사전 계산 결과에서 이번 확정에 쓸 요청서 초안을 고른다.
+ * 같은 조건으로 미리 써 둔 초안(documentVariants)이 있으면 그것을, 없으면 수정 전 기준 초안을 돌려준다.
+ * 반환: { result, exact } — exact 가 false 이면 이번 확정과 다른 조건으로 쓴 문장이다.
+ */
+export function pickCachedDocuments(entry, signature) {
+  if (!isObject(entry)) return { result: null, exact: false };
+  const variants = Array.isArray(entry.documentVariants) ? entry.documentVariants : [];
+  const hit = variants.find((v) => isObject(v) && v.signature === signature && isValidResult("documents", v.documents));
+  if (hit) return { result: hit.documents, exact: true };
+  const base = isValidResult("documents", entry.documents) ? entry.documents : null;
+  return { result: base, exact: base !== null && entry.documentsSignature === signature };
 }
 
 // ───────── 대장 등록 ─────────
@@ -782,7 +832,14 @@ export function isUsableCase(c) {
 export function buildCostRows(cost, form) {
   return [
     ["월 처리 건수", isNum(form.monthlyCount) ? `${fmtNumber(form.monthlyCount)}건` : "-"],
-    ["건당 입력", `${fmtNumber(Math.round(cost.inputChars))}자 → ${fmtTokens(cost.inputTokens)}`],
+    [
+      "건당 입력",
+      `${fmtNumber(Math.round(cost.inputChars))}자 → ${fmtTokens(cost.inputTokens)}${
+        isNum(form.inputCharsPerItem) && Math.round(cost.inputChars) !== Math.round(form.inputCharsPerItem)
+          ? ` (실물로 잰 값: 프롬프트 + 샘플 한 건 평균. 신청서 추정 ${fmtNumber(form.inputCharsPerItem)}자 대신 사용)`
+          : ""
+      }`,
+    ],
     ["건당 출력", `${isNum(form.outputCharsPerItem) ? fmtNumber(form.outputCharsPerItem) : "-"}자 → ${fmtTokens(cost.outputTokens)}`],
     ["계산 모델", cost.modelLabel || "-"],
     ["월 AI 비용", `${fmtKrw(cost.monthlyAiKrw)}${form.batchable === true ? " (배치 처리, 단가 절반)" : ""}`],
@@ -887,7 +944,9 @@ export function buildReportModel(ctx) {
       message: req ? String(req.message ?? "") : "",
       drafted: req ? req.drafted ?? "ai" : "none",
       status,
-      statusLabel: REPLY_LABELS[status] ?? REPLY_LABELS.pending,
+      statusLabel: `${REPLY_LABELS[status] ?? REPLY_LABELS.pending}${
+        status !== "pending" && (review.replies?.[d.id]?.note ?? "") !== "" ? `(${status === "rejected" ? "사유" : "조건"}: ${review.replies[d.id].note})` : ""
+      }`,
     };
   });
   const gate = departmentGate(assessment, review.replies);
