@@ -745,10 +745,11 @@ function viewQueue() {
     { class: "page" },
     h(
       "div",
-      { class: "page-head" },
+      { class: "page-head page-hero" },
       h(
         "div",
         null,
+        h("p", { class: "page-kicker" }, "AX GATE"),
         h("h1", null, "심사 큐"),
         h(
           "p",
@@ -829,6 +830,7 @@ function viewCase(route) {
       secReview(ctx),
       secDocuments(ctx),
       secReport(ctx),
+      nextActionBar(ctx),
     ),
   );
 }
@@ -931,6 +933,92 @@ function stepLogAside(ctx) {
   );
 }
 
+/** 심사 결과에서 가장 먼저 봐야 할 값 4개. ④가 끝난 뒤에만 나온다. */
+function heroStats(ctx) {
+  const { review, assessment } = ctx;
+  if (!assessment) return null;
+  const confirmed = review.confirmed;
+  const verdict = confirmed ? confirmed.verdict : assessment.suggestedVerdict;
+  const departments = Array.isArray(assessment.departments) ? assessment.departments : [];
+  const gate = confirmed ? L.departmentGate(confirmed.assessment, review.replies) : null;
+  const net = assessment.cost?.netSavingKrw;
+  const stat = (label, value, note, cls = "") =>
+    h("div", { class: `hero-stat ${cls}`.trim() }, h("span", { class: "hero-label" }, label), h("strong", { class: "hero-value" }, value), h("span", { class: "hero-note" }, note));
+  return h(
+    "div",
+    { class: "hero-stats", id: "hero-stats" },
+    stat("보안 등급", `Tier ${assessment.tier}`, confirmed ? "확정" : "잠정 · 담당자 확정 전", `hero-tier-${assessment.tier}`),
+    stat(confirmed ? "확정 판정" : "판정 제안", VERDICTS[verdict] ?? verdict, confirmed ? "담당자가 확정" : "규칙이 제안 · 사람이 확정"),
+    stat("월 순절감액", typeof net === "number" ? L.fmtKrw(net) : "-", "가정값 기준 추정"),
+    stat(
+      "검토 부서",
+      `${departments.length}곳`,
+      gate ? `승인 ${gate.approved.length}/${gate.required.length}` : departments.length > 0 ? "확정 뒤 요청서 작성" : "따로 확인할 부서 없음",
+    ),
+  );
+}
+
+/**
+ * 화면 아래에 붙는 "다음 할 일" 막대. 지금 단계에서 할 일 하나와 그 버튼 하나만 보여 준다.
+ */
+function nextActionBar(ctx) {
+  const { caseObj, review, running, busy, assessment } = ctx;
+  const id = caseObj.id;
+  const go = (sectionId) => () => scrollToSection(sectionId);
+  let title;
+  let detail = "";
+  let button = null;
+  const primary = (label, onclick, disabled = false, btnId = "next-action") =>
+    h("button", { type: "button", class: "btn btn-primary btn-large", id: btnId, disabled, onclick }, label);
+  if (running) {
+    const def = L.STEP_DEFS.find((d) => d.id === running);
+    title = `${def ? def.name : "단계"} 실행 중입니다`;
+    detail = "끝나면 다음 할 일이 여기에 나옵니다.";
+    button = h("span", { class: "next-spinner" }, spinner());
+  } else if (!review.evaluated) {
+    const started = review.scanDone || Boolean(review.extract);
+    title = started ? "심사를 이어서 실행하세요" : "심사를 시작하세요";
+    detail = "신청서와 실물을 검사하고, 사실을 뽑고, 등급·비용·검토 부서를 계산합니다.";
+    button = primary(started ? "이어서 실행" : "심사 시작", () => runAnalysis(id), busy);
+  } else if (!review.confirmed) {
+    const questions = Array.isArray(assessment?.questions) ? assessment.questions.length : 0;
+    title = questions > 0 ? `확인이 필요한 항목 ${questions}개에 답하고 판정을 확정하세요` : "사실과 판정을 확인하고 확정하세요";
+    detail = "확정은 담당자만 할 수 있습니다. 확정하면 부서별 요청서 초안이 만들어집니다.";
+    button = primary("담당자 확인으로 이동", go("review"));
+  } else {
+    const gate = L.departmentGate(review.confirmed.assessment, review.replies);
+    const registered = state.registry.some((r) => r.caseId === id);
+    const registrable = L.canRegister(review.confirmed.verdict);
+    if (registered) {
+      title = "심사가 끝났습니다. 대장에 등록됐습니다";
+      detail = "보고서는 아래에서 복사하거나 인쇄할 수 있습니다.";
+      button = h("a", { class: "btn btn-primary btn-large", href: "#/registry", id: "next-action" }, "대장 보기");
+    } else if (gate.rejected.length > 0) {
+      title = `반려한 부서가 있습니다(${gate.rejected.map((d) => d.name).join(", ")})`;
+      detail = "확정을 취소하고 조건을 고친 뒤 다시 심사하세요.";
+      button = primary("담당자 확인으로 이동", go("review"));
+    } else if (gate.pending.length > 0) {
+      title = `부서 ${gate.required.length}곳 중 ${gate.pending.length}곳의 회신을 기다리고 있습니다`;
+      detail = "모든 부서가 승인해야 대장에 등록할 수 있습니다. 받은 회신을 기록하세요.";
+      button = primary("부서 회신 기록으로 이동", go("report"));
+    } else if (registrable) {
+      title = gate.required.length > 0 ? "모든 부서가 승인했습니다. 대장에 등록하세요" : "확인할 부서가 없습니다. 대장에 등록하세요";
+      detail = `Tier ${review.confirmed.assessment.tier} · ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}`;
+      button = primary("대장에 등록", () => onRegister(id), busy, "next-register");
+    } else {
+      title = `심사가 끝났습니다. 판정: ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}`;
+      detail = "이 판정은 새 봇이 생기지 않으므로 대장에 등록하지 않습니다.";
+      button = primary("보고서 보기", go("report"));
+    }
+  }
+  return h(
+    "div",
+    { class: "next-bar no-print", id: "next-bar", role: "region", "aria-label": "다음 할 일" },
+    h("div", { class: "next-text" }, h("span", { class: "next-kicker" }, "다음 할 일"), h("strong", { class: "next-title" }, title), detail ? h("span", { class: "next-detail" }, detail) : null),
+    button,
+  );
+}
+
 function caseHead(ctx) {
   const { caseObj, review, running, busy, assessment } = ctx;
   const status = L.reviewStatus(review);
@@ -954,7 +1042,7 @@ function caseHead(ctx) {
   }
   return h(
     "section",
-    { class: "panel case-head no-print" },
+    { class: "panel case-head case-hero no-print" },
     h("a", { class: "back-link", href: "#/queue" }, "← 심사 큐"),
     h(
       "div",
@@ -968,6 +1056,7 @@ function caseHead(ctx) {
       { class: "case-meta" },
       `${caseObj.id} · ${caseObj.team || "팀 미기재"} · 신청자 ${caseObj.applicant || "미기재"} · ${L.KIND_LABELS[caseObj.kind] ?? L.KIND_LABELS.new}`,
     ),
+    heroStats(ctx),
     h("div", { class: "run-controls" }, controls),
     running
       ? h("p", { class: "run-progress", role: "status" }, spinner(), " ", h("span", { id: "run-elapsed" }, "실행 중"))
