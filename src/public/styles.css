@@ -2638,3 +2638,243 @@ h1 {
     width: min(920px, calc(min(100vw, 1440px) - 404px));
   }
 }
+
+/* ═════════ 처음 사용 안내: 큐의 안내 카드, 시작 전 안내, 진행률, 할 일 상자 ═════════ */
+
+.guide-card {
+  margin: 0 0 20px;
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.guide-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.guide-kicker {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.guide-card h2,
+.start-guide h2 {
+  margin: 2px 0 0;
+  font-weight: 900;
+}
+
+.guide-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-step {
+  position: relative;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.guide-no {
+  display: block;
+  color: var(--accent);
+  font-weight: 900;
+  font-size: 1.3rem;
+  line-height: 1.1;
+}
+
+.guide-title {
+  display: block;
+  margin-top: 4px;
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+
+.guide-who {
+  margin-top: 6px;
+  background: var(--surface);
+  font-size: 0.75rem;
+}
+
+.guide-step p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 16px;
+}
+
+.guide-reopen {
+  margin: 0 0 12px;
+}
+
+.start-guide {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+
+.sg-phases {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sg-phase {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.sg-no {
+  color: var(--accent);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-phase p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.todo-box {
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+}
+
+.todo-title {
+  margin: 0;
+  color: var(--accent-dark);
+  font-weight: 800;
+}
+
+.todo-box ol {
+  margin: 4px 0 0;
+  padding-left: 1.3em;
+}
+
+.todo-box li {
+  margin: 2px 0;
+}
+
+/* 진행률과 단계별 담당 표시 */
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+.progress-text {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stepper-who {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.who-human {
+  background: #e6f6ee;
+  color: #146c43;
+}
+
+@media screen and (min-width: 1041px) {
+  .progress-line {
+    margin: 0 8px 12px;
+  }
+
+  .progress-track {
+    background: var(--on-navy-line);
+  }
+
+  .progress-fill {
+    background: #8fa8ff;
+  }
+
+  .progress-text {
+    color: var(--on-navy-muted);
+  }
+
+  .stepper-who {
+    background: var(--on-navy-soft);
+    color: var(--on-navy-muted);
+  }
+
+  .stepper-who.who-human {
+    background: #6fe3a5;
+    color: var(--navy);
+  }
+}
+
+@media screen and (max-width: 1040px) {
+  .stepper-who {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .guide-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .guide-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-head {
+    flex-direction: column;
+  }
+  .sg-phase {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

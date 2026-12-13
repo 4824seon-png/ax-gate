@@ -87,7 +87,10 @@ function loadState() {
   state.customCases = Array.isArray(rawCases) ? rawCases.filter(L.isUsableCase) : [];
   state.assumptionInput = L.sanitizeAssumptions(loadJson(KEYS.assumptions, {}));
   state.mode = loadJson(KEYS.mode, "live") === "cache" ? "cache" : "live";
+  state.guideHidden = loadJson(GUIDE_KEY, false) === true;
 }
+
+const GUIDE_KEY = "axgate.guideHidden.v1";
 
 const allCases = () => [...CASES, ...state.customCases];
 const findCase = (id) => allCases().find((c) => c.id === id) ?? null;
@@ -801,6 +804,7 @@ function viewQueue() {
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
     ),
+    guideCard(),
     h(
       "p",
       { class: "muted small" },
@@ -863,6 +867,7 @@ function viewCase(route) {
       "div",
       { class: "case-main" },
       caseHead(ctx),
+      startGuide(ctx),
       secApplication(ctx),
       secArtifacts(ctx),
       secScan(ctx),
@@ -915,7 +920,7 @@ function stepLogAside(ctx) {
           "button",
           { type: "button", class: "stepper-btn", id: `step-${def.id}`, onclick: () => scrollToSection(def.id) },
           h("span", { class: "step-mark step-num" }, stepNum(def.no)),
-          h("span", { class: "stepper-name" }, def.name),
+          h("span", { class: "stepper-name" }, def.name, h("span", { class: `stepper-who who-${def.actor}` }, WHO_LABELS[def.actor] ?? "")),
           h("span", { class: "stepper-state" }, st === "running" ? [spinner(), " "] : null, L.STEP_STATE_LABELS[st]),
         ),
       );
@@ -956,6 +961,7 @@ function stepLogAside(ctx) {
     { class: runtime.logOpen ? "steplog no-print open" : "steplog no-print", "aria-label": "단계 로그" },
     h("p", { class: "side-kicker" }, "REVIEW STEPS"),
     h("h2", { class: "steplog-title" }, "심사 단계"),
+    progressLine(states),
     stepper,
     sideCaseCard(ctx),
     h(
@@ -974,6 +980,106 @@ function stepLogAside(ctx) {
       runtime.logOpen ? "실행 로그 접기" : `실행 로그 펼치기(${entries.length}줄)`,
     ),
     h("div", { class: "steplog-body", id: "steplog-body" }, costSummary(ctx), h("h3", null, "실행 로그"), logList),
+  );
+}
+
+const WHO_LABELS = { regex: "자동", ai: "AI", rules: "규칙", human: "나" };
+
+/** 사이드바 맨 위 진행률: 7단계 중 몇 단계가 끝났는지. */
+function progressLine(states) {
+  const total = L.STEP_DEFS.length;
+  const done = L.STEP_DEFS.filter((d) => states[d.id] === "done").length;
+  return h(
+    "div",
+    { class: "progress-line", role: "img", "aria-label": `${total}단계 중 ${done}단계 완료` },
+    h("div", { class: "progress-track" }, h("span", { class: "progress-fill", style: `width:${Math.round((done / total) * 100)}%` })),
+    h("span", { class: "progress-text" }, `${done}/${total} 완료`),
+  );
+}
+
+/** 사람이 할 일을 번호 목록으로 보여 주는 상자. */
+function todoBox(title, items) {
+  return h("div", { class: "todo-box no-print" }, h("p", { class: "todo-title" }, title), h("ol", null, items.map((t) => h("li", null, t))));
+}
+
+function setGuideHidden(hidden) {
+  state.guideHidden = hidden;
+  saveJson(GUIDE_KEY, hidden);
+  render();
+}
+
+function useCacheMode() {
+  state.mode = "cache";
+  saveJson(KEYS.mode, "cache");
+  render();
+  toast("실행 방식을 '사전 계산 결과'로 바꿨어요. 비용 없이 바로 결과가 나와요.");
+}
+
+/** 심사 큐 위의 처음 사용 안내. 숨기면 한 줄 링크만 남는다. */
+function guideCard() {
+  if (state.guideHidden) {
+    return h("p", { class: "guide-reopen" }, h("button", { type: "button", class: "link-btn", id: "guide-show", onclick: () => setGuideHidden(false) }, "사용법 다시 보기"));
+  }
+  const steps = [
+    ["01", "건 고르기", "아래 목록에서 심사할 신청을 눌러요. 처음이라면 예시 건으로 시작해 보세요.", "나"],
+    ["02", "자동 심사", "'심사 시작'을 누르면 검사·사실 추출·대장 대조·등급 계산(01~04)이 차례로 돌아가요.", "자동 · AI · 규칙"],
+    ["03", "확인하고 확정", "AI가 뽑은 사실과 근거를 보고 틀린 값을 고친 뒤 판정을 확정해요(05).", "나"],
+    ["04", "부서 회신 → 등록", "AI가 쓴 부서별 요청서를 보내고, 회신을 기록하면 대장에 등록돼요(06~07).", "AI · 나"],
+  ];
+  return h(
+    "section",
+    { class: "guide-card", id: "guide-card", "aria-labelledby": "guide-card-h" },
+    h(
+      "div",
+      { class: "guide-head" },
+      h("div", null, h("p", { class: "guide-kicker" }, "HOW IT WORKS"), h("h2", { id: "guide-card-h" }, "처음이라면 이렇게 써 보세요")),
+      h("button", { type: "button", class: "btn btn-small", id: "guide-hide", onclick: () => setGuideHidden(true) }, "안내 숨기기"),
+    ),
+    h(
+      "ol",
+      { class: "guide-steps" },
+      steps.map(([no, title, text, who]) =>
+        h("li", { class: "guide-step" }, h("span", { class: "guide-no" }, no), h("strong", { class: "guide-title" }, title), h("span", { class: "chip guide-who" }, who), h("p", null, text)),
+      ),
+    ),
+    h(
+      "div",
+      { class: "guide-actions" },
+      h("a", { class: "btn btn-primary", href: "#/case/case-01", id: "guide-try" }, "예시 건(case-01)으로 시작"),
+      state.mode === "cache"
+        ? h("span", { class: "muted small" }, "지금은 '사전 계산 결과' 방식이라 비용 없이 바로 결과가 나와요.")
+        : [
+            h("button", { type: "button", class: "btn", id: "guide-cache", onclick: useCacheMode }, "비용 없이 둘러보기(사전 계산 결과)"),
+            h("span", { class: "muted small" }, "지금은 '실시간 호출' 방식이라 AI를 실제로 불러요(건당 약 0.1달러, 20초 안팎)."),
+          ],
+    ),
+  );
+}
+
+/** 심사를 시작하기 전에만 보이는 안내: 무엇이 자동이고 내가 언제 개입하는지. */
+function startGuide(ctx) {
+  const { review, busy } = ctx;
+  if (review.scanDone || review.extract || review.evaluated) return null;
+  const phase = (no, title, who, text) =>
+    h("li", { class: "sg-phase" }, h("span", { class: "sg-no" }, no), h("div", null, h("strong", null, title, " ", h("span", { class: "chip" }, who)), h("p", null, text)));
+  return h(
+    "section",
+    { class: "panel start-guide no-print", id: "start-guide", "aria-labelledby": "start-guide-h" },
+    h("h2", { id: "start-guide-h" }, "이 건은 이렇게 심사돼요"),
+    h("p", { class: "muted" }, "내가 직접 할 일은 두 번(확정, 부서 회신 기록)이에요. 나머지는 버튼 한 번으로 자동으로 진행돼요."),
+    h(
+      "ol",
+      { class: "sg-phases" },
+      phase("01–04", "자동 심사", "자동 · AI · 규칙", "키·개인정보를 찾고, 사실 6개를 근거와 함께 뽑고, 기존 봇과 겹치는지 보고, 등급·비용·검토 부서를 계산해요."),
+      phase("05", "담당자 확인·확정", "나", "결과를 보고 틀린 값을 고친 뒤 판정을 확정해요. 확정 전에는 아무것도 나가지 않아요."),
+      phase("06–07", "부서 요청서·회신", "AI · 나", "AI가 부서별 요청서 초안을 쓰고, 회신을 기록해 모두 승인되면 대장에 등록해요."),
+    ),
+    h(
+      "div",
+      { class: "guide-actions" },
+      h("button", { type: "button", class: "btn btn-primary btn-large", id: "btn-start-guide", disabled: busy, onclick: () => runAnalysis(ctx.caseObj.id) }, "심사 시작"),
+      h("span", { class: "muted small" }, state.mode === "cache" ? "사전 계산 결과 방식: 바로 끝나요." : "실시간 호출 방식: 20초 안팎 걸려요."),
+    ),
   );
 }
 
@@ -1591,6 +1697,13 @@ function secReview(ctx) {
     ctx,
     {},
     review.confirmed
+      ? null
+      : todoBox("여기서 할 일", [
+          "노란색 '확인 필요' 항목이 있으면 답을 입력하고 저장해요.",
+          "사실 6개의 값과 인용문을 보고, 틀린 값은 예/아니오로 고쳐요. 고친 값은 등급에 바로 반영돼요.",
+          "판정을 고르고(규칙 제안이 미리 골라져 있어요) 맨 아래 '확정하고 부서 요청서 생성'을 눌러요.",
+        ]),
+    review.confirmed
       ? h(
           "div",
           { class: "alert alert-ok" },
@@ -1918,6 +2031,13 @@ function secReport(ctx) {
     7,
     ctx,
     { actor: "사람(부서 회신·등록) · 보고서는 브라우저 조립" },
+    registered
+      ? null
+      : todoBox("여기서 할 일", [
+          "06의 부서별 요청서를 복사해 각 부서에 보내요(이 화면은 발송하지 않아요).",
+          "부서에서 회신이 오면 아래에서 승인·조건부 승인·반려를 눌러 기록해요.",
+          "모든 부서가 승인하면 화면 아래 '대장에 등록' 버튼이 열려요.",
+        ]),
     h("h3", { class: "no-print" }, `부서 회신(${gate.approved.length}/${gate.required.length} 승인)`),
     h("p", { class: "muted small no-print" }, "부서에서 받은 회신을 기록해요. 모든 부서가 승인 또는 조건부 승인해야 대장에 등록할 수 있어요(데모에서는 담당자가 대신 눌러요)."),
     h(
