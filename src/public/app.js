@@ -33,6 +33,8 @@ const state = {
   customCases: [], // 직접 입력한 건
   assumptionInput: {}, // 담당자가 바꾼 가정값
   mode: "live", // "live" 실시간 호출 | "cache" 사전 계산 결과
+  reviewer: "", // 상단에 적은 담당자 이름(가린 값, 인증 아님)
+  assumptionLog: [], // 가정값 변경 기록 [{ at, by, label, from, to }]
 };
 
 // 저장하지 않는 상태
@@ -49,6 +51,8 @@ const runtime = {
   toastTimer: null,
   pointerDown: false, // 마우스·손가락을 누르고 있는 중인지
   renderPending: false,
+  pendingReason: null, // 등급을 낮추는 사실 수정의 사유를 받는 중 { caseId, key, value }
+  editingDoc: null, // 고치는 중인 요청서 "건 id:부서 id"
 };
 
 let CACHE = {}; // 사전 계산 결과. 파일이 없으면 빈 객체로 둔다.
@@ -88,14 +92,33 @@ function loadState() {
   state.assumptionInput = L.sanitizeAssumptions(loadJson(KEYS.assumptions, {}));
   state.mode = loadJson(KEYS.mode, "live") === "cache" ? "cache" : "live";
   state.guideHidden = loadJson(GUIDE_KEY, false) === true;
+  const reviewer = loadJson(REVIEWER_KEY, "");
+  state.reviewer = typeof reviewer === "string" ? reviewer.slice(0, 60) : "";
+  const log = loadJson(ASSUMPTION_LOG_KEY, []);
+  state.assumptionLog = Array.isArray(log) ? log.filter((r) => isObject(r) && typeof r.label === "string").slice(-50) : [];
 }
 
 const GUIDE_KEY = "axgate.guideHidden.v1";
+const REVIEWER_KEY = "axgate.reviewer.v1";
+const ASSUMPTION_LOG_KEY = "axgate.assumptionLog.v1";
 
 const allCases = () => [...CASES, ...state.customCases];
 const findCase = (id) => allCases().find((c) => c.id === id) ?? null;
 const isSeedCase = (id) => CASES.some((c) => c.id === id);
 const getReview = (id) => state.reviews[id] ?? L.emptyReview();
+const who = () => L.reviewerLabel(state.reviewer);
+
+/** 새로 생긴 수정 기록 줄에 담당자 이름을 붙인다. */
+function stampEdits(prev, next) {
+  const from = prev.edits.length;
+  if (next === prev || next.edits.length <= from) return next;
+  return { ...next, edits: next.edits.map((item, i) => (i >= from && !item.by ? { ...item, by: who() } : item)) };
+}
+
+/** 사람이 한 일을 실행 로그에 이름과 함께 남긴다. */
+function humanLog(review, entry) {
+  return L.appendLog(review, { ...entry, actor: "human", by: who() });
+}
 const assumptions = () => L.effectiveAssumptions(DEFAULT_ASSUMPTIONS, state.assumptionInput, APPROVED_TOOLS);
 const allRegistryEntries = () => [...REGISTRY, ...state.registry.map((r) => r.entry)];
 
@@ -377,7 +400,7 @@ function afterEdit(caseObj, edited, beforeAssessment, at) {
   const cause = edited.edits[edited.edits.length - 1].text;
   const change = L.describeChange(beforeAssessment, after, VERDICTS, cause, at);
   let next = { ...edited, lastChange: change ?? edited.lastChange };
-  next = L.appendLog(next, { at, no: 5, actor: "human", text: `수정 · ${cause}`, kind: "ok" });
+  next = humanLog(next, { at, no: 5, text: `수정 · ${cause}`, kind: "ok" });
   const changeText = change ? ` · 변화: ${[change.tier, change.verdict].filter(Boolean).join(", ")}` : " · 등급·판정 제안 변화 없음";
   next = L.appendLog(next, {
     at,
@@ -395,15 +418,28 @@ function canEdit(caseId) {
   return !runtime.run && !review.confirmed && review.evaluated;
 }
 
-function onFactEdit(caseId, key, value) {
+function onFactEdit(caseId, key, value, reason = "") {
   const caseObj = findCase(caseId);
   if (!caseObj || !canEdit(caseId)) return;
   const review = getReview(caseId);
   const before = liveAssessment(caseObj, review);
+  const beforeFact = before.facts[key];
+  // 등급을 낮추는 수정(정규식 값 바꾸기, 위험 → 안전)은 사유를 먼저 받는다.
+  if (L.factEditNeedsReason(beforeFact, value) && String(reason ?? "").trim() === "") {
+    runtime.pendingReason = { caseId, key, value };
+    render();
+    setTimeout(() => $(`fact-${key}-reason`)?.focus(), 0);
+    return;
+  }
+  runtime.pendingReason = null;
   const at = nowIso();
-  const edited = L.setFactOverride(review, key, value, before.facts[key], at);
-  if (edited === review) return;
-  setReview(caseId, afterEdit(caseObj, edited, before, at));
+  const why = maskText(String(reason ?? "").trim().slice(0, 200)).text;
+  const edited = L.setFactOverride(review, key, value, beforeFact, at, why);
+  if (edited === review) {
+    render();
+    return;
+  }
+  setReview(caseId, afterEdit(caseObj, stampEdits(review, edited), before, at));
   render();
 }
 
@@ -416,7 +452,7 @@ function onFormEdit(caseId, key, value) {
   // 담당자가 적은 이름도 화면·저장소에는 가린 값으로 둔다.
   const cleaned = key === "backupOwner" ? maskText(String(value ?? "").trim().slice(0, 60)).text : value;
   const edited = L.setFormOverride(review, key, cleaned, caseObj.form?.[key] ?? "", at, key === "accountType" ? L.ACCOUNT_LABELS : null);
-  if (edited !== review) setReview(caseId, afterEdit(caseObj, edited, before, at));
+  if (edited !== review) setReview(caseId, afterEdit(caseObj, stampEdits(review, edited), before, at));
   renderSoon();
 }
 
@@ -425,7 +461,7 @@ const accountChanged = (caseObj, form) => (form.accountType ?? "none") !== (case
 function onEvidence(caseId, value) {
   if (!findCase(caseId) || !canEdit(caseId)) return;
   const review = getReview(caseId);
-  const next = L.setEvidence(review, maskText(String(value ?? "")).text, nowIso());
+  const next = stampEdits(review, L.setEvidence(review, maskText(String(value ?? "")).text, nowIso()));
   if (next === review) return;
   setReview(caseId, next);
   render();
@@ -452,12 +488,14 @@ function onConfirm(caseId) {
   const review = getReview(caseId);
   const assessment = liveAssessment(caseObj, review);
   const verdict = review.verdict && Object.hasOwn(VERDICTS, review.verdict) ? review.verdict : assessment.suggestedVerdict;
+  const open = L.countPending(assessment, FACT_KEYS).questions;
+  if (open > 0 && !window.confirm(`답하지 않은 확인 필요 항목이 ${open}개 있어요. 그대로 확정할까요? 보고서에 미확인으로 남아요.`)) return;
   const at = nowIso();
   // 담당자 메모도 보고서·저장소에는 가린 값으로 남긴다.
   const masked = { ...review, note: maskText(review.note ?? "").text };
-  let next = L.confirmReview(masked, { verdict, assessment, assumptions: assumptions(), now: at });
+  let next = L.confirmReview(masked, { verdict, assessment, assumptions: assumptions(), now: at, by: who() });
   const differs = verdict !== assessment.suggestedVerdict ? ` (규칙 제안 ${VERDICTS[assessment.suggestedVerdict]}과 다름)` : "";
-  next = L.appendLog(next, { at, no: 5, actor: "human", text: `확정 · Tier ${assessment.tier} · 판정 ${VERDICTS[verdict]}${differs}`, kind: "ok" });
+  next = humanLog(next, { at, no: 5, text: `확정 · Tier ${assessment.tier} · 판정 ${VERDICTS[verdict]}${differs}`, kind: "ok" });
   setReview(caseId, next);
   runDocuments(caseId);
 }
@@ -466,7 +504,8 @@ function onReopen(caseId) {
   if (runtime.run) return;
   const review = getReview(caseId);
   if (!review.confirmed) return;
-  const next = L.appendLog(L.reopenReview(review), { at: nowIso(), no: 5, actor: "human", text: "확정 취소 · 요청서 초안과 부서 회신을 버리고 다시 수정", kind: "warn" });
+  runtime.editingDoc = null;
+  const next = humanLog(L.reopenReview(review), { at: nowIso(), no: 5, text: "확정 취소 · 요청서 초안·요청서 수정·부서 회신을 버리고 다시 수정", kind: "warn" });
   setReview(caseId, next);
   render();
 }
@@ -475,9 +514,9 @@ function onSkipRegistry(caseId) {
   if (runtime.run) return;
   const review = getReview(caseId);
   const at = nowIso();
-  const next = L.appendLog(
+  const next = humanLog(
     { ...review, stepInfo: { ...review.stepInfo, registry: { source: "skipped", skipped: true, at } } },
-    { at, no: 3, actor: "human", text: "대장 대조를 건너뜀 · 권고를 '신규'로 계산", kind: "warn" },
+    { at, no: 3, text: "대장 대조를 건너뜀 · 권고를 '신규'로 계산", kind: "warn" },
   );
   setReview(caseId, next);
   runAnalysis(caseId);
@@ -515,13 +554,16 @@ function onRegister(caseId) {
   // 다시 등록해도 이미 체크한 조건은 유지한다.
   const doneBefore = new Set((state.registry.find((r) => r.entry.id === id)?.conditions ?? []).filter((c) => c.done).map((c) => c.text));
   const conditions = confirmed.assessment.conditions.map((text) => ({ text, done: doneBefore.has(text) }));
-  state.registry = [...state.registry.filter((r) => r.entry.id !== id), { entry, caseId, registeredAt: at, verdict: confirmed.verdict, openConditions: conditions.length, conditions }];
+  state.registry = [
+    ...state.registry.filter((r) => r.entry.id !== id),
+    { entry, caseId, registeredAt: at, registeredBy: who(), verdict: confirmed.verdict, openConditions: conditions.length, conditions },
+  ];
   saveJson(KEYS.registry, state.registry);
   setReview(
     caseId,
-    L.appendLog(
+    humanLog(
       { ...review, registeredId: id },
-      { at, no: 7, actor: "human", text: `대장에 ${existing ? "다시 " : ""}등록 · ${entry.name} · Tier ${entry.tier} · 범위 ${L.SCOPE_LABELS[entry.scope] ?? entry.scope}`, kind: "ok" },
+      { at, no: 7, text: `대장에 ${existing ? "다시 " : ""}등록 · ${entry.name} · Tier ${entry.tier} · 범위 ${L.SCOPE_LABELS[entry.scope] ?? entry.scope}`, kind: "ok" },
     ),
   );
   toast(`대장에 등록했어요: ${entry.name}`);
@@ -531,18 +573,34 @@ function onRegister(caseId) {
 function onDepartmentReply(caseId, dept, status) {
   const review = getReview(caseId);
   if (!review.confirmed || runtime.run) return;
-  const next = L.setDepartmentReply(review, dept, status, nowIso());
+  const next = stampEdits(review, L.setDepartmentReply(review, dept, status, nowIso()));
   if (next === review) return;
-  setReview(caseId, L.appendLog(next, { at: nowIso(), no: 7, actor: "human", text: `${dept.name} 회신 기록: ${L.REPLY_LABELS[status]}`, kind: status === "rejected" ? "warn" : "ok" }));
+  setReview(caseId, humanLog(next, { at: nowIso(), no: 7, text: `${dept.name} 회신 기록: ${L.REPLY_LABELS[status]}`, kind: status === "rejected" ? "warn" : "ok" }));
   render();
+  // 조건부 승인·반려는 조건/사유를 바로 적을 수 있게 그 칸으로 옮긴다.
+  if (status === "conditional" || status === "rejected") setTimeout(() => $(`reply-note-${dept.id.replace(/[^A-Za-z0-9_-]/g, "-")}`)?.focus(), 0);
 }
 
 function onDepartmentReplyNote(caseId, dept, note) {
   const review = getReview(caseId);
   if (!review.confirmed || runtime.run) return;
-  const next = L.setDepartmentReplyNote(review, dept, maskText(note).text, nowIso());
+  const next = stampEdits(review, L.setDepartmentReplyNote(review, dept, maskText(note).text, nowIso()));
   if (next === review) return;
   setReview(caseId, next);
+  render();
+}
+
+/** 요청서 문구를 고치거나(text) 원래 초안으로 되돌린다(text 가 빈 문자열). */
+function onDocumentEdit(caseId, dept, text) {
+  const review = getReview(caseId);
+  if (!review.confirmed || runtime.run) return;
+  const at = nowIso();
+  const next = L.setDocumentEdit(review, dept, maskText(String(text ?? "")).text, at, who());
+  runtime.editingDoc = null;
+  if (next !== review) {
+    setReview(caseId, humanLog(next, { at, no: 6, text: next.edits[next.edits.length - 1].text, kind: "ok" }));
+    toast(text === "" ? `${dept.name} 요청서를 원래 초안으로 되돌렸어요` : `${dept.name} 요청서 문구를 저장했어요`);
+  }
   render();
 }
 
@@ -593,7 +651,7 @@ function onResetAll() {
     return;
   }
   if (!window.confirm("모든 심사 결과, 직접 입력한 건, 대장 등록분, 바꾼 가정값을 지우고 처음 상태로 되돌릴까요?")) return;
-  for (const key of Object.values(KEYS)) {
+  for (const key of [...Object.values(KEYS), ASSUMPTION_LOG_KEY]) {
     try {
       localStorage.removeItem(key);
     } catch {
@@ -659,7 +717,7 @@ function tierBadge(tier, suffix = "") {
   return h("span", { class: `tier tier-${tier}` }, `${L.tierText(tier)}${suffix}`);
 }
 
-const STATUS_KIND = { waiting: "neutral", running: "info", needs_check: "warn", confirmed: "ok" };
+const STATUS_KIND = { waiting: "neutral", running: "info", needs_check: "warn", confirmed: "ok", error: "danger" };
 const STATE_KIND = { done: "ok", running: "info", error: "danger", active: "warn", pending: "neutral" };
 const ORIGIN_KIND = { scan: "regex", ai: "ai", ai_unverified: "warn", ai_unsupported: "warn", reviewer: "human", missing: "neutral" };
 
@@ -726,7 +784,7 @@ function viewQueue() {
     const review = getReview(caseObj.id);
     const status = L.reviewStatus(review);
     let assessment = null;
-    if (status !== "waiting") {
+    if (status === "needs_check" || status === "confirmed") {
       try {
         assessment = review.confirmed ? review.confirmed.assessment : liveAssessment(caseObj, review);
       } catch {
@@ -800,6 +858,7 @@ function viewQueue() {
           h("span", { class: "chip" }, `대기 ${count("waiting")}`),
           h("span", { class: "chip" }, `확인 필요 ${count("needs_check")}`),
           h("span", { class: "chip" }, `확정 ${count("confirmed")}`),
+          count("error") > 0 ? h("span", { class: "chip chip-danger" }, `오류 ${count("error")}`) : null,
         ),
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
@@ -935,7 +994,7 @@ function stepLogAside(ctx) {
           { class: "log" },
           entries.map((entry) => {
             const def = L.STEP_DEFS[(entry.no ?? 1) - 1] ?? L.STEP_DEFS[0];
-            const actor = `${L.ACTOR_LABELS[entry.actor] ?? entry.actor}${entry.actor === "ai" && entry.model ? ` · ${entry.model}` : ""}`;
+            const actor = `${L.ACTOR_LABELS[entry.actor] ?? entry.actor}${entry.actor === "ai" && entry.model ? ` · ${entry.model}` : ""}${entry.actor === "human" && entry.by ? ` · ${entry.by}` : ""}`;
             return h(
               "li",
               { class: `log-item log-${entry.kind ?? "ok"}` },
@@ -1056,10 +1115,18 @@ function guideCard() {
   );
 }
 
+function useLiveMode() {
+  state.mode = "live";
+  saveJson(KEYS.mode, "live");
+  render();
+  toast("실행 방식을 '실시간 호출'로 바꿨어요. 실행 버튼을 누르면 AI를 실제로 불러요(건당 약 0.1달러).");
+}
+
 /** 심사를 시작하기 전에만 보이는 안내: 무엇이 자동이고 내가 언제 개입하는지. */
 function startGuide(ctx) {
   const { review, busy } = ctx;
   if (review.scanDone || review.extract || review.evaluated) return null;
+  const noCache = state.mode === "cache" && !cacheFor(ctx.caseObj.id, "extract");
   const phase = (no, title, who, text) =>
     h("li", { class: "sg-phase" }, h("span", { class: "sg-no" }, no), h("div", null, h("strong", null, title, " ", h("span", { class: "chip" }, who)), h("p", null, text)));
   return h(
@@ -1078,7 +1145,18 @@ function startGuide(ctx) {
       "div",
       { class: "guide-actions" },
       h("button", { type: "button", class: "btn btn-primary btn-large", id: "btn-start-guide", disabled: busy, onclick: () => runAnalysis(ctx.caseObj.id) }, "심사 시작"),
-      h("span", { class: "muted small" }, state.mode === "cache" ? "사전 계산 결과 방식: 바로 끝나요." : "실시간 호출 방식: 20초 안팎 걸려요."),
+      noCache
+        ? h("button", { type: "button", class: "btn", id: "btn-use-live", disabled: busy, onclick: useLiveMode }, "실시간 호출로 바꾸기")
+        : null,
+      h(
+        "span",
+        { class: noCache ? "small alert-inline-warn" : "muted small", id: "start-guide-mode" },
+        noCache
+          ? "이 건은 사전 계산 결과가 없어요. 실시간 호출로 바꿔야 심사할 수 있어요(건당 약 0.1달러)."
+          : state.mode === "cache"
+            ? "사전 계산 결과 방식: 바로 끝나요."
+            : "실시간 호출 방식: 20초 안팎 걸려요.",
+      ),
     ),
   );
 }
@@ -1163,6 +1241,10 @@ function nextActionBar(ctx) {
     title = `${def ? def.name : "단계"} 실행 중이에요`;
     detail = "끝나면 다음 할 일이 여기에 나와요.";
     button = h("span", { class: "next-spinner" }, spinner());
+  } else if (!review.evaluated && state.mode === "cache" && L.stuckErrorCode(review) === "nocache") {
+    title = "실행 방식을 바꿔야 이어갈 수 있어요";
+    detail = "이 건은 사전 계산 결과가 없어요. 실시간 호출로 바꾼 뒤 '이어서 실행'을 누르세요(건당 약 0.1달러).";
+    button = primary("실시간 호출로 바꾸기", useLiveMode, busy);
   } else if (!review.evaluated) {
     const started = review.scanDone || Boolean(review.extract);
     title = started ? "심사를 이어서 실행하세요" : "심사를 시작하세요";
@@ -1183,8 +1265,12 @@ function nextActionBar(ctx) {
       button = h("a", { class: "btn btn-primary btn-large", href: "#/registry", id: "next-action" }, "대장 보기");
     } else if (gate.rejected.length > 0) {
       title = `반려한 부서가 있어요(${gate.rejected.map((d) => d.name).join(", ")})`;
-      detail = "확정을 취소하고 조건을 고친 뒤 다시 심사하세요.";
+      detail = gate.noReason.length > 0 ? "반려 사유를 적어 두고, 확정을 취소해 조건을 고친 뒤 다시 심사하세요." : "확정을 취소하고 조건을 고친 뒤 다시 심사하세요.";
       button = primary("담당자 확인으로 이동", go("review"));
+    } else if (gate.incomplete.length > 0) {
+      title = `조건을 적지 않은 부서: ${gate.incomplete.map((d) => d.name).join(", ")}`;
+      detail = "조건부 승인은 조건을 적어야 승인으로 쳐요. 부서 회신 칸에 받은 조건을 적어 주세요.";
+      button = primary("부서 회신 기록으로 이동", go("report"));
     } else if (gate.pending.length > 0) {
       title = `부서 ${gate.required.length}곳 중 ${gate.pending.length}곳의 회신을 기다리고 있어요`;
       detail = "모든 부서가 승인해야 대장에 등록할 수 있어요. 받은 회신을 기록하세요.";
@@ -1430,7 +1516,7 @@ function secScan(ctx) {
     h(
       "p",
       { class: "muted small" },
-      "정규식이 찾은 개인정보와 사내 인프라 정보는 AI가 낮출 수 없는 하한이에요. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못해요.",
+      "정규식이 찾은 개인정보와 사내 인프라 정보는 AI가 낮출 수 없는 하한이에요. 담당자는 사유를 적어야 낮출 수 있어요. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못해요.",
     ),
   );
 }
@@ -1609,6 +1695,41 @@ function segButtons({ idPrefix, label, current, disabled, onPick }) {
   return h("div", { class: "seg", role: "group", "aria-label": label }, button("yes", "예"), button("no", "아니오"));
 }
 
+/** 등급을 낮추는 사실 수정의 사유 입력 칸. 그 사실의 버튼을 눌렀을 때만 보인다. */
+function reasonBox(caseId, key, locked) {
+  const p = runtime.pendingReason;
+  if (!p || p.caseId !== caseId || p.key !== key || locked) return null;
+  const save = () => {
+    const value = $(`fact-${key}-reason`)?.value ?? "";
+    if (value.trim() === "") {
+      toast("사유를 적어 주세요. 사유 없이는 등급을 낮추는 쪽으로 고칠 수 없어요.");
+      $(`fact-${key}-reason`)?.focus();
+      return;
+    }
+    onFactEdit(caseId, key, p.value, value);
+  };
+  return h(
+    "div",
+    { class: "reason-box", id: `fact-${key}-reason-box` },
+    h("label", { for: `fact-${key}-reason`, class: "small" }, `등급을 낮추는 수정이에요('${L.FACT_VALUE_LABELS[p.value]}'로 바꾸기). 사유를 적어야 반영돼요.`),
+    h("input", {
+      type: "text",
+      id: `fact-${key}-reason`,
+      maxlength: "200",
+      placeholder: "예: 샘플의 이메일은 신청자가 만든 테스트 주소임을 확인",
+      onkeydown: (ev) => {
+        if (ev.key === "Enter") save();
+      },
+    }),
+    h(
+      "div",
+      { class: "reason-actions" },
+      h("button", { type: "button", class: "btn btn-small btn-primary", id: `fact-${key}-reason-save`, onclick: save }, "사유 저장하고 반영"),
+      h("button", { type: "button", class: "link-btn", id: `fact-${key}-reason-cancel`, onclick: () => { runtime.pendingReason = null; render(); } }, "취소"),
+    ),
+  );
+}
+
 function secReview(ctx) {
   const { assessment, review, caseObj, locked, busy } = ctx;
   if (!assessment) {
@@ -1662,6 +1783,7 @@ function secReview(ctx) {
           overridden
             ? h("button", { type: "button", class: "link-btn", id: `fact-${key}-clear`, disabled: locked, onclick: () => onFactEdit(id, key, null) }, "수정 취소")
             : null,
+          reasonBox(id, key, locked),
         ],
       ],
     };
@@ -1773,7 +1895,7 @@ function secReview(ctx) {
     ),
     h("h3", null, `수정 기록(${review.edits.length}건)`),
     review.edits.length > 0
-      ? h("ol", { class: "edit-log" }, review.edits.map((e) => h("li", null, h("time", { datetime: e.at }, L.fmtDateTime(e.at)), " · ", h("code", null, e.text))))
+      ? h("ol", { class: "edit-log" }, review.edits.map((e) => h("li", null, h("time", { datetime: e.at }, L.fmtDateTime(e.at)), " · ", h("code", null, e.text), e.by ? h("span", { class: "muted small" }, ` · ${e.by}`) : null)))
       : h("p", { class: "muted" }, "아직 담당자가 고친 값이 없어요."),
     h("h3", null, "판정"),
     h(
@@ -1844,6 +1966,75 @@ function applicantNotice(ctx) {
   );
 }
 
+/** 요청서 한 장: 복사, 고치기(textarea), 원래 초안으로. */
+function requestCard(ctx, r) {
+  const { caseObj, busy } = ctx;
+  const safe = String(r.departmentId).replace(/[^A-Za-z0-9_-]/g, "-");
+  const dept = { id: r.departmentId, name: r.name ?? r.departmentId };
+  const editing = runtime.editingDoc === `${caseObj.id}:${r.departmentId}`;
+  const kindBadge = r.drafted === "template" ? badge(r.edited ? "규칙 문장 · 담당자 수정" : "규칙 문장(AI 초안 없음)", "rules") : badge(r.edited ? "AI 초안 · 담당자 수정" : "AI 초안", r.edited ? "human" : "ai");
+  return h(
+    "div",
+    { class: "request-card" },
+    h(
+      "p",
+      { class: "request-head" },
+      h("strong", null, `받는 곳: ${dept.name}`),
+      " ",
+      kindBadge,
+      h(
+        "span",
+        { class: "request-tools" },
+        editing
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-small",
+                id: `edit-req-${safe}`,
+                disabled: busy,
+                onclick: () => {
+                  runtime.editingDoc = `${caseObj.id}:${r.departmentId}`;
+                  render();
+                  setTimeout(() => $(`edit-req-${safe}-text`)?.focus(), 0);
+                },
+              },
+              "고치기",
+            ),
+        r.edited && !editing
+          ? h("button", { type: "button", class: "btn btn-small", id: `edit-req-${safe}-revert`, disabled: busy, onclick: () => onDocumentEdit(caseObj.id, dept, "") }, "원래 초안으로")
+          : null,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-small request-copy",
+            id: `copy-req-${safe}`,
+            onclick: async () => toast((await copyText(r.message)) ? `${dept.name} 요청서를 복사했어요` : "복사하지 못했어요"),
+          },
+          "복사",
+        ),
+      ),
+    ),
+    editing
+      ? h(
+          "div",
+          { class: "request-edit" },
+          h("label", { for: `edit-req-${safe}-text`, class: "sr-only" }, `${dept.name} 요청서 문구`),
+          h("textarea", { id: `edit-req-${safe}-text`, rows: "6", maxlength: String(L.DOCUMENT_EDIT_LIMIT), value: r.message }),
+          h(
+            "div",
+            { class: "reason-actions" },
+            h("button", { type: "button", class: "btn btn-small btn-primary", id: `edit-req-${safe}-save`, onclick: () => onDocumentEdit(caseObj.id, dept, $(`edit-req-${safe}-text`)?.value ?? "") }, "저장"),
+            h("button", { type: "button", class: "link-btn", id: `edit-req-${safe}-cancel`, onclick: () => { runtime.editingDoc = null; render(); } }, "취소"),
+            h("span", { class: "muted small" }, `${L.fmtNumber(L.DOCUMENT_EDIT_LIMIT)}자까지 · 실제 키·개인정보는 가려서 저장돼요.`),
+          ),
+        )
+      : h("blockquote", { class: "proposal" }, r.message),
+  );
+}
+
 function secDocuments(ctx) {
   const { review } = ctx;
   const docs = review.documents;
@@ -1865,7 +2056,10 @@ function secDocuments(ctx) {
         : null,
     );
   }
-  const edited = review.edits.length > 0 || review.confirmed.verdict !== review.confirmed.assessment.suggestedVerdict || (review.confirmed.note ?? "") !== "";
+  // 확정 전에 담당자가 바꾼 것(사실·신청서 값·판정·메모). 확정 뒤의 부서 회신·요청서 수정은 넣지 않는다.
+  const overrideCount = Object.keys(review.overrides.facts).length + Object.keys(review.overrides.form).length;
+  const edited = overrideCount > 0 || review.confirmed.verdict !== review.confirmed.assessment.suggestedVerdict || (review.confirmed.note ?? "") !== "";
+  const requests = L.effectiveRequests(review);
   return panel(
     6,
     ctx,
@@ -1881,38 +2075,11 @@ function secDocuments(ctx) {
       ? h("p", { class: "alert alert-warn" }, "이 초안은 사전 계산 당시의 추출·대장 대조 결과로 쓴 문장이에요. 이번 심사의 판정·겹치는 봇과 다를 수 있으며, 판정과 조건은 보고서의 표가 기준이에요.")
       : null,
     h("p", { class: "summary" }, h("strong", null, "심사 결과 요약(AI 초안): "), docs.summary),
-    h("h3", null, `부서별 확인 요청서(${docs.requests.length}건)`),
-    h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않아요. 보낼지와 문구는 담당자가 정해요."),
-    docs.requests.length === 0
+    h("h3", null, `부서별 확인 요청서(${requests.length}건)`),
+    h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않아요. 보낼지와 문구는 담당자가 정해요. '고치기'로 문구를 바꾸면 복사·보고서에 고친 글이 쓰여요."),
+    requests.length === 0
       ? h("p", { class: "muted" }, "확인할 부서가 없어 요청서가 없어요.")
-      : h(
-          "div",
-          { class: "requests" },
-          docs.requests.map((r) =>
-            h(
-              "div",
-              { class: "request-card" },
-              h(
-                "p",
-                { class: "request-head" },
-                h("strong", null, `받는 곳: ${r.name ?? r.departmentId}`),
-                " ",
-                r.drafted === "template" ? badge("규칙 문장(AI 초안 없음)", "rules") : badge("AI 초안", "ai"),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "btn btn-small request-copy",
-                    id: `copy-req-${String(r.departmentId).replace(/[^A-Za-z0-9_-]/g, "-")}`,
-                    onclick: async () => toast((await copyText(r.message)) ? `${r.name ?? "요청서"} 요청서를 복사했어요` : "복사하지 못했어요"),
-                  },
-                  "복사",
-                ),
-              ),
-              h("blockquote", { class: "proposal" }, r.message),
-            ),
-          ),
-        ),
+      : h("div", { class: "requests" }, requests.map((r) => requestCard(ctx, r))),
     applicantNotice(ctx),
     h("p", { class: "muted small" }, "AI가 쓴 문장은 요약과 요청서뿐이에요. 보낼 부서, 보내는 이유, 확인 요청 항목은 규칙이 정하고, 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립해요."),
   );
@@ -2060,6 +2227,7 @@ function secReport(ctx) {
           );
         const noteId = `reply-note-${d.id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
         const needsNote = current === "conditional" || current === "rejected";
+        const noteMissing = needsNote && String(review.replies?.[d.id]?.note ?? "").trim() === "";
         return h(
           "span",
           { class: "reply-box" },
@@ -2076,6 +2244,13 @@ function secReport(ctx) {
                 "aria-label": `${d.name} ${current === "rejected" ? "반려 사유" : "조건"}`,
                 onchange: (e) => onDepartmentReplyNote(caseObj.id, d, e.target.value),
               })
+            : null,
+          noteMissing
+            ? h(
+                "span",
+                { class: "reply-missing small", id: `${noteId}-missing` },
+                current === "rejected" ? "사유를 적어 주세요." : "조건을 적어야 승인으로 쳐요.",
+              )
             : null,
         );
       }),
@@ -2108,6 +2283,8 @@ function secReport(ctx) {
           ? `'${VERDICTS[confirmed.verdict] ?? confirmed.verdict}' 판정은 새 봇이 생기지 않으므로 대장에 올리지 않아요.`
           : gate.rejected.length > 0
             ? `반려한 부서가 있어요(${gate.rejected.map((d) => d.name).join(", ")}). 확정을 취소하고 다시 심사하세요.`
+          : gate.incomplete.length > 0
+            ? `조건을 적지 않은 부서: ${gate.incomplete.map((d) => d.name).join(", ")}. 조건을 적어야 등록할 수 있어요.`
           : gate.pending.length > 0
             ? `회신을 기다리는 부서 ${gate.pending.length}곳(${gate.pending.map((d) => d.name).join(", ")})이 승인해야 등록할 수 있어요.`
           : registered
@@ -2154,7 +2331,7 @@ function onDraftSubmit(event) {
   const draft = readDraft();
   runtime.draft = draft;
   const id = `case-u-${Date.now().toString(36)}`;
-  const { caseObj, errors } = L.buildCaseFromInput(draft, id);
+  const { caseObj, errors, warnings } = L.buildCaseFromInput(draft, id);
   runtime.draftErrors = errors;
   const firstError = Object.keys(errors)[0];
   if (firstError) {
@@ -2162,6 +2339,7 @@ function onDraftSubmit(event) {
     $(`f-${firstError}`)?.focus();
     return;
   }
+  if (warnings.length > 0 && !window.confirm(`확인해 주세요.\n${warnings.join("\n")}\n\n이대로 건을 만들까요?`)) return;
   state.customCases = [...state.customCases, caseObj];
   saveJson(KEYS.cases, state.customCases);
   runtime.draft = null;
@@ -2376,15 +2554,28 @@ function onAssumptionChange(key, raw) {
     return;
   }
   runtime.assumptionError = "";
+  const from = assumptions()[key];
   const next = { ...state.assumptionInput };
   if (value === DEFAULT_ASSUMPTIONS[key]) delete next[key];
   else next[key] = value;
   state.assumptionInput = next;
   saveJson(KEYS.assumptions, next);
+  if (from !== value) {
+    const field = L.ASSUMPTION_FIELDS.find((f) => f.key === key);
+    const d = key === "hourlyKrw" || key === "usdKrw" ? 0 : 2;
+    logAssumption(field ? field.label : key, `${L.fmtNumber(from, d)} → ${L.fmtNumber(value, d)}${field ? ` ${field.unit}` : ""}`);
+  }
   renderSoon();
 }
 
+/** 가정값 변경 기록에 한 줄 남긴다(최근 50줄). */
+function logAssumption(label, change) {
+  state.assumptionLog = [...state.assumptionLog, { at: nowIso(), by: who(), label, change }].slice(-50);
+  saveJson(ASSUMPTION_LOG_KEY, state.assumptionLog);
+}
+
 function onAssumptionReset() {
+  if (Object.keys(state.assumptionInput).length > 0) logAssumption("전체", "기본값 복원");
   state.assumptionInput = {};
   runtime.assumptionError = "";
   try {
@@ -2454,6 +2645,14 @@ function viewAssumptions() {
       h("button", { type: "button", class: "btn", id: "btn-assumptions-reset", disabled: changedCount === 0, onclick: onAssumptionReset }, "기본값 복원"),
       h("span", { class: "muted small" }, changedCount === 0 ? "모든 값이 기본값이에요." : `기본값과 다른 값 ${changedCount}개. 입력 뒤 Enter 또는 칸 밖을 누르면 저장돼요.`),
     ),
+    h("h2", null, `변경 기록(${state.assumptionLog.length}건)`),
+    state.assumptionLog.length === 0
+      ? h("p", { class: "muted small", id: "assumption-log-empty" }, "아직 바꾼 가정값이 없어요. 바꾸면 시각·담당자·항목·이전 값 → 새 값이 여기에 남아요.")
+      : h(
+          "ol",
+          { class: "edit-log", id: "assumption-log" },
+          [...state.assumptionLog].reverse().map((r) => h("li", null, h("time", { datetime: r.at }, L.fmtDateTime(r.at)), ` · ${r.by} · ${r.label}: ${r.change}`)),
+        ),
     h("h2", null, "단가표"),
     h("p", { class: "muted small" }, PRICING_NOTE),
     table({
@@ -2602,6 +2801,8 @@ function syncChrome(route) {
   if (cache) cache.checked = state.mode === "cache";
   const reset = $("reset-all");
   if (reset) reset.disabled = Boolean(runtime.run);
+  const name = $("reviewer-name");
+  if (name && document.activeElement !== name) name.value = state.reviewer;
 }
 
 function tick() {
@@ -2699,6 +2900,16 @@ function bindChrome() {
     });
   }
   $("reset-all")?.addEventListener("click", onResetAll);
+  $("reviewer-name")?.addEventListener("change", (event) => {
+    // 스스로 적는 이름이며 인증이 아니다. 화면·저장소에는 가린 값으로 둔다.
+    const value = maskText(String(event.target.value ?? "").trim().slice(0, 60)).text;
+    if (value === state.reviewer) return;
+    state.reviewer = value;
+    saveJson(REVIEWER_KEY, value);
+    event.target.value = value;
+    toast(value === "" ? "담당자 이름을 지웠어요. 기록에는 '담당자(이름 미입력)'로 남아요." : `담당자 이름을 '${value}'(으)로 적었어요. 확정·수정·회신 기록에 함께 남아요.`);
+    render();
+  });
   window.addEventListener("hashchange", render);
   bindPointerTracking();
 }

@@ -21,7 +21,7 @@ import {
   normalizeRegistry,
   applyVerification,
 } from "../src/server/steps.mjs";
-import { emptyReview, isValidResult, setDepartmentReply, departmentGate, REPLY_LABELS } from "../src/public/logic.js";
+import { emptyReview, isValidResult, setDepartmentReply, setDepartmentReplyNote, departmentGate, REPLY_LABELS } from "../src/public/logic.js";
 
 // ───────── 도우미 ─────────
 
@@ -635,13 +635,19 @@ test("부서 회신: 확정 때 정해진 부서가 모두 승인(또는 조건�
   assert.deepEqual(gate.rejected.map((d) => d.id), [depts[0].id]);
   assert.equal(gate.pending.length, 0);
 
-  // 반려를 조건부 승인으로 바꾸면 통과
+  // 반려를 조건부 승인으로 바꿔도 조건을 적기 전에는 통과하지 않는다
   review = setDepartmentReply(review, depts[0], "conditional", now);
+  gate = departmentGate(assessment, review.replies);
+  assert.equal(gate.ok, false);
+  assert.deepEqual(gate.incomplete.map((d) => d.id), [depts[0].id]);
+  assert.equal(gate.approved.length, depts.length - 1);
+  assert.deepEqual(review.replies[depts[0].id], { status: "conditional", at: now });
+  assert.ok(review.edits.some((e) => e.text.includes(depts[0].name) && e.text.includes("반려 → 조건부 승인")), "회신 변경은 수정 기록에 남는다");
+  // 조건을 적으면 통과
+  review = setDepartmentReplyNote(review, depts[0], "가리기 적용 확인 후 사용", now);
   gate = departmentGate(assessment, review.replies);
   assert.equal(gate.ok, true);
   assert.equal(gate.approved.length, depts.length);
-  assert.deepEqual(review.replies[depts[0].id], { status: "conditional", at: now });
-  assert.ok(review.edits.some((e) => e.text.includes(depts[0].name) && e.text.includes("반려 → 조건부 승인")), "회신 변경은 수정 기록에 남는다");
 
   // 같은 상태나 모르는 상태는 바꾸지 않는다
   assert.equal(setDepartmentReply(review, depts[0], "conditional", now), review);

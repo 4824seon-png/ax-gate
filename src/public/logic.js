@@ -37,7 +37,7 @@ export const RECOMMENDATION_LABELS = Object.freeze({
 });
 export const VALUE_LEVEL_LABELS = Object.freeze({ high: "높음", mid: "보통", low: "낮음" });
 export const TIER_LABELS = Object.freeze({ 1: "등록만", 2: "경량 검토", 3: "정식 평가" });
-export const STATUS_LABELS = Object.freeze({ waiting: "대기", running: "실행 중", needs_check: "확인 필요", confirmed: "확정" });
+export const STATUS_LABELS = Object.freeze({ waiting: "대기", running: "실행 중", needs_check: "확인 필요", confirmed: "확정", error: "오류" });
 export const ACTOR_LABELS = Object.freeze({
   regex: "정규식(브라우저)",
   ai: "AI",
@@ -239,10 +239,11 @@ export function emptyReview() {
     registry: null, // ③ 결과(RegistryResult)
     evaluated: false, // ④ 실행 여부
     documents: null, // ⑥ 결과(DocsResult: 요약과 부서별 요청서)
+    documentEdits: {}, // ⑥ 담당자가 고친 요청서 { [부서 id]: { text, at, by } }
     replies: {}, // ⑦ 부서 회신 { [부서 id]: { status, at } }
     stepInfo: {}, // AI 단계별 { source: "live" | "cache" | "error", error, code, reason, at }
     overrides: { facts: {}, form: {} }, // 담당자 수정
-    edits: [], // 수정 기록 [{ at, text }]
+    edits: [], // 수정 기록 [{ at, text, by }]
     verdict: null, // 담당자가 고른 판정. null 이면 제안을 따른다
     note: "",
     evidence: "", // 계정 종류를 고쳤을 때 담당자가 적는 확인 근거
@@ -302,6 +303,10 @@ export function normalizeReview(raw) {
     evaluated,
     documents,
     replies: confirmed && isObject(raw.replies) ? { ...raw.replies } : {},
+    documentEdits:
+      documents && isObject(raw.documentEdits)
+        ? Object.fromEntries(Object.entries(raw.documentEdits).filter(([, v]) => isObject(v) && typeof v.text === "string"))
+        : {},
     stepInfo: isObject(raw.stepInfo) ? raw.stepInfo : {},
     overrides: {
       facts: isObject(overrides.facts) ? { ...overrides.facts } : {},
@@ -321,8 +326,21 @@ export function normalizeReview(raw) {
 /** 큐에 보여 주는 상태: 대기 / 확인 필요 / 확정. */
 export function reviewStatus(review) {
   if (review?.confirmed) return "confirmed";
+  // 확정 전 AI 단계에서 오류가 나 멈춘 건(사전 계산 결과 없음, 호출 실패)
+  const info = isObject(review?.stepInfo) ? review.stepInfo : {};
+  const stuck = (step) => !review?.[step] && info[step]?.source === "error";
+  if (!review?.evaluated && (stuck("extract") || stuck("registry"))) return "error";
   if (review?.extract) return "needs_check";
   return "waiting";
+}
+
+/** 멈춘 AI 단계의 오류 코드(없으면 null). */
+export function stuckErrorCode(review) {
+  const info = isObject(review?.stepInfo) ? review.stepInfo : {};
+  for (const step of ["extract", "registry", "documents"]) {
+    if (!review?.[step] && info[step]?.source === "error") return typeof info[step].code === "string" ? info[step].code : "server";
+  }
+  return null;
 }
 
 const MAX_LOG = 80;
@@ -357,19 +375,33 @@ export function stepStates(review, running = null) {
 export const STEP_STATE_LABELS = Object.freeze({ done: "완료", running: "실행 중", error: "오류", active: "담당자 차례", pending: "대기" });
 
 /**
+ * 등급을 낮추는 쪽 수정인지: 정규식이 찾은 값을 바꾸거나, 위험 쪽으로 정해진 값(모름 제외)을 안전 쪽으로 바꾸는 경우.
+ * 이런 수정은 담당자가 사유를 적어야 반영한다. before 는 고치기 전의 유효 사실({ value, origin, risky }).
+ */
+export function factEditNeedsReason(before, value) {
+  if (value !== "yes" && value !== "no") return false;
+  if (!before || before.value === value) return false;
+  if (before.origin === "scan") return true;
+  return before.risky === true && before.value !== "unknown";
+}
+
+/**
  * 사실 하나를 담당자가 고친다. value 는 "yes" | "no" | null(수정 취소).
- * before 는 고치기 전의 유효 사실({ value, origin }).
+ * before 는 고치기 전의 유효 사실({ value, origin, risky }).
+ * 등급을 낮추는 쪽 수정(factEditNeedsReason)은 reason 이 비어 있으면 바꾸지 않는다.
  * 바뀐 것이 없으면 같은 객체를 돌려준다.
  */
-export function setFactOverride(review, key, value, before, now) {
+export function setFactOverride(review, key, value, before, now, reason = "") {
   const current = review.overrides.facts[key];
   const facts = { ...review.overrides.facts };
+  const why = typeof reason === "string" ? reason.trim().slice(0, 200) : "";
   let text;
   if (value === "yes" || value === "no") {
     if (current === value) return review;
+    if (factEditNeedsReason(before, value) && why === "") return review;
     facts[key] = value;
     const origin = ORIGIN_LABELS[before?.origin] ?? "없음";
-    text = `${key}: ${origin} 값 ${before?.value ?? "unknown"} → 담당자 값 ${value}`;
+    text = `${key}: ${origin} 값 ${before?.value ?? "unknown"} → 담당자 값 ${value}${why !== "" ? ` · 사유: ${why}` : ""}`;
   } else {
     if (current === undefined) return review;
     delete facts[key];
@@ -499,11 +531,12 @@ export function countPending(assessment, factKeys) {
 }
 
 /** 확정: 그 시점의 심사 결과와 가정값을 함께 굳힌다. */
-export function confirmReview(review, { verdict, assessment, assumptions, now }) {
+export function confirmReview(review, { verdict, assessment, assumptions, now, by = "" }) {
   return {
     ...review,
     confirmed: {
       at: now,
+      by: typeof by === "string" ? by : "",
       verdict,
       note: review.note,
       assessment,
@@ -522,7 +555,7 @@ export function confirmReview(review, { verdict, assessment, assumptions, now })
 export function reopenReview(review) {
   const stepInfo = { ...review.stepInfo };
   delete stepInfo.documents;
-  return { ...review, confirmed: null, documents: null, replies: {}, stepInfo };
+  return { ...review, confirmed: null, documents: null, documentEdits: {}, replies: {}, stepInfo };
 }
 
 // ───────── 부서 회신 ─────────
@@ -553,16 +586,59 @@ export function setDepartmentReplyNote(review, dept, note, now) {
 }
 
 /**
- * 대장 등록 관문: 확정 때 정해진 검토 부서가 모두 승인(또는 조건부 승인)해야 등록할 수 있다.
- * 반환: { required, approved, pending, rejected, ok }
+ * 대장 등록 관문: 확정 때 정해진 검토 부서가 모두 승인(또는 조건을 적은 조건부 승인)해야 등록할 수 있다.
+ * 조건을 적지 않은 조건부 승인은 incomplete 로 따로 모으고 승인으로 치지 않는다.
+ * 사유를 적지 않은 반려는 반려로 치되 noReason 에 따로 모은다(화면이 사유를 적으라고 안내한다).
+ * 반환: { required, approved, pending, rejected, incomplete, noReason, ok }
  */
 export function departmentGate(assessment, replies) {
   const required = Array.isArray(assessment?.departments) ? assessment.departments : [];
   const statusOf = (d) => replies?.[d.id]?.status ?? "pending";
-  const approved = required.filter((d) => statusOf(d) === "approved" || statusOf(d) === "conditional");
+  const noteOf = (d) => (typeof replies?.[d.id]?.note === "string" ? replies[d.id].note.trim() : "");
+  const approved = required.filter((d) => statusOf(d) === "approved" || (statusOf(d) === "conditional" && noteOf(d) !== ""));
+  const incomplete = required.filter((d) => statusOf(d) === "conditional" && noteOf(d) === "");
   const pending = required.filter((d) => statusOf(d) === "pending");
   const rejected = required.filter((d) => statusOf(d) === "rejected");
-  return { required, approved, pending, rejected, ok: pending.length === 0 && rejected.length === 0 };
+  const noReason = rejected.filter((d) => noteOf(d) === "");
+  return { required, approved, pending, rejected, incomplete, noReason, ok: pending.length === 0 && rejected.length === 0 && incomplete.length === 0 };
+}
+
+// ───────── 요청서 수정 ─────────
+
+export const DOCUMENT_EDIT_LIMIT = 2000;
+
+/** 담당자가 고친 요청서 문구를 저장한다. text 는 가린 텍스트. 비거나 원래 초안과 같으면 수정을 지운다. */
+export function setDocumentEdit(review, dept, text, now, by = "") {
+  const original = (review.documents?.requests ?? []).find((r) => isObject(r) && r.departmentId === dept.id);
+  if (!original) return review;
+  const next = typeof text === "string" ? text.trim().slice(0, DOCUMENT_EDIT_LIMIT) : "";
+  const edits = { ...(review.documentEdits ?? {}) };
+  const had = Object.hasOwn(edits, dept.id);
+  let logText;
+  if (next === "" || next === String(original.message ?? "").trim()) {
+    if (!had) return review;
+    delete edits[dept.id];
+    logText = `${dept.name} 요청서 문구를 원래 초안으로 되돌림`;
+  } else {
+    if (had && edits[dept.id].text === next) return review;
+    edits[dept.id] = { text: next, at: now, by };
+    logText = `${dept.name} 요청서 문구 수정`;
+  }
+  return { ...review, documentEdits: edits, edits: [...review.edits, { at: now, text: logText, ...(by ? { by } : {}) }] };
+}
+
+/** 표시·복사·보고서에 쓸 요청서 목록: 담당자가 고친 문구가 있으면 그것을 쓴다(edited: true). */
+export function effectiveRequests(review) {
+  const edits = isObject(review?.documentEdits) ? review.documentEdits : {};
+  return (Array.isArray(review?.documents?.requests) ? review.documents.requests : [])
+    .filter((r) => isObject(r))
+    .map((r) => (isObject(edits[r.departmentId]) ? { ...r, message: edits[r.departmentId].text, edited: true, originalMessage: r.message } : { ...r, edited: false }));
+}
+
+/** 누가 했는지 표시: 비어 있으면 "담당자(이름 미입력)". */
+export function reviewerLabel(name) {
+  const s = typeof name === "string" ? name.trim() : "";
+  return s === "" ? "담당자(이름 미입력)" : s;
 }
 
 // ───────── AI 호출 비용 ─────────
@@ -625,7 +701,7 @@ export function summarizeCalls(review, pricing) {
 
 /** 큐의 순서: 확인 필요 → 대기 → 확정, 같은 상태 안에서는 접수 순. rows: [{ status, index, … }] */
 export function sortQueue(rows) {
-  const rank = { needs_check: 0, waiting: 1, confirmed: 2 };
+  const rank = { error: 0, needs_check: 0, waiting: 1, confirmed: 2 };
   return [...rows].sort((a, b) => (rank[a.status] ?? 1) - (rank[b.status] ?? 1) || a.index - b.index);
 }
 
@@ -835,6 +911,7 @@ export function buildCaseFromInput(input, id) {
     const raw = input[key];
     const n = typeof raw === "number" ? raw : String(raw ?? "").trim() === "" ? Number.NaN : Number(String(raw).replace(/,/g, ""));
     if (!Number.isFinite(n) || n < 0) errors[key] = `${label}: 0 이상의 숫자를 입력해 주세요.`;
+    else if (key === "users" && !Number.isInteger(n)) errors[key] = `${label}: 사람 수는 정수로 입력해 주세요.`;
     else form[key] = n;
   }
   form.tool = str(input.tool).slice(0, 100);
@@ -871,7 +948,17 @@ export function buildCaseFromInput(input, id) {
     },
     artifacts: prompt.trim() === "" && sample.trim() === "" ? null : { prompt, sample },
   };
-  return { caseObj, errors };
+  return { caseObj, errors, warnings: inputWarnings(form) };
+}
+
+/** 막지는 않지만 제출 전에 확인을 받을 값: 건당 시간 0분, 검수 시간이 지금 시간보다 김(절감이 음수). */
+export function inputWarnings(form) {
+  const out = [];
+  if (isNum(form?.minutesPerItem) && form.minutesPerItem === 0) out.push("건당 시간(분): 0분이면 절감액이 0원 이하로 계산돼요.");
+  if (isNum(form?.minutesPerItem) && isNum(form?.reviewMinutesPerItem) && form.reviewMinutesPerItem > form.minutesPerItem) {
+    out.push(`건당 검수 시간(분): 지금 시간(${fmtNumber(form.minutesPerItem)}분)보다 길어 절감액이 음수로 계산돼요.`);
+  }
+  return out;
 }
 
 /** 저장돼 있던 직접 입력 건이 화면에 쓸 수 있는 모양인지 확인한다. */
@@ -936,6 +1023,7 @@ export function buildReportModel(ctx) {
     ["사용 인원", isNum(form.users) ? `${fmtNumber(form.users)}명` : "-"],
     ["신청자 신고", form.declaredPersonalData === true ? "개인정보 있음" : "개인정보 없음"],
     ["확정 시각", review.confirmed ? fmtDateTime(review.confirmed.at) : "(미확정)"],
+    ["확정한 사람", review.confirmed ? reviewerLabel(review.confirmed.by) : "(미확정)"],
   ];
 
   const findings = (Array.isArray(scanResult?.findings) ? scanResult.findings : []).map(
@@ -983,9 +1071,7 @@ export function buildReportModel(ctx) {
     });
 
   const costRows = buildCostRows(cost, form);
-  const requestById = new Map(
-    (Array.isArray(docs?.requests) ? docs.requests : []).filter((r) => isObject(r)).map((r) => [r.departmentId, r]),
-  );
+  const requestById = new Map(effectiveRequests(review).map((r) => [r.departmentId, r]));
   const departments = (Array.isArray(assessment.departments) ? assessment.departments : []).map((d) => {
     const req = requestById.get(d.id);
     const status = review.replies?.[d.id]?.status ?? "pending";
@@ -1049,7 +1135,7 @@ export function buildReportModel(ctx) {
       conditions: [...assessment.conditions],
       openQuestions: (assessment.questions ?? []).map((q) => q.text),
     },
-    edits: review.edits.map((e) => `${fmtDateTime(e.at)} · ${e.text}`),
+    edits: review.edits.map((e) => `${fmtDateTime(e.at)} · ${e.text}${typeof e.by === "string" && e.by !== "" ? ` (${e.by})` : ""}`),
     assumptionRows,
     approvedTools: Array.isArray(assumptions?.approvedTools) ? assumptions.approvedTools : [],
     priceRows,

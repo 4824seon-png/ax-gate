@@ -2882,3 +2882,100 @@ h1 {
     gap: 2px;
   }
 }
+
+/* ═════════ 심사 신뢰성: 사유 입력, 요청서 수정, 담당자 이름, 오류 상태 ═════════ */
+
+.reviewer-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 12px;
+  border: 1px solid var(--on-navy-line);
+  border-radius: 999px;
+  background: var(--on-navy-soft);
+}
+
+.reviewer-label {
+  color: var(--on-navy-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.reviewer-field input {
+  width: 120px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 0.88rem;
+}
+
+.reason-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #f0c36d;
+  border-radius: 10px;
+  background: #fff8e6;
+  min-width: 220px;
+}
+
+.reason-box label {
+  color: #7a4b00;
+  font-weight: 600;
+}
+
+.reason-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.request-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.request-tools .request-copy {
+  margin-left: 0;
+}
+
+.request-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.request-edit textarea {
+  width: 100%;
+  font: inherit;
+  line-height: 1.6;
+}
+
+.reply-missing {
+  color: var(--danger, #c0362c);
+  font-weight: 600;
+}
+
+.alert-inline-warn {
+  color: #a15c00;
+  font-weight: 600;
+}
+
+.chip-danger {
+  background: #ffe3e0;
+  color: #b42318;
+}
+
+.pending-counts.warn {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff4e0;
+  color: #8a4b00;
+}
