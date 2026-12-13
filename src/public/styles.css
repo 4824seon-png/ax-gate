@@ -3148,3 +3148,89 @@ h1 {
   font-weight: 600;
 }
 
+/* ═════════ 묶음 D: 좁은 화면, 큐 검색·거르기, 줄 전체 클릭 ═════════ */
+
+/* 큐 건수 칩: 누르면 그 상태로 거른다 */
+.chip-btn {
+  border: 1px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.page-hero .chip-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.page-hero .chip-btn.on {
+  background: #fff;
+  color: var(--navy);
+}
+
+.page-hero .chip-btn.chip-danger {
+  background: #ffe3e0;
+  color: #b42318;
+}
+
+.queue-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.queue-filter input[type="search"] {
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.queue-filter select {
+  min-height: 38px;
+}
+
+/* 큐: 줄 어디를 눌러도 건이 열린다(삭제 버튼은 위에 둔다) */
+.queue-row {
+  position: relative;
+}
+
+.queue-row:hover td {
+  background: #f3f5ff;
+}
+
+.queue-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.queue-row .btn {
+  position: relative;
+  z-index: 2;
+}
+
+/* 좁은 화면: 위 머리는 고정하지 않고, 막대의 설명 줄을 숨기고, 예/아니오 버튼을 손가락 크기로 */
+@media (max-width: 720px) {
+  .topbar {
+    position: static;
+  }
+  .next-detail {
+    display: none;
+  }
+  .next-bar {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .seg-btn {
+    min-height: 44px;
+  }
+  .case-main {
+    padding-bottom: 150px;
+  }
+}
+

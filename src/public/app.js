@@ -55,6 +55,8 @@ const runtime = {
   editingDoc: null, // 고치는 중인 요청서 "건 id:부서 id"
   openSteps: new Set(), // 확정 뒤 접힌 단계 중 펼친 것(저장하지 않는다)
   openReport: false, // 07 보고서 본문을 펼쳤는지
+  queueQuery: "", // 큐 검색어(저장하지 않는다)
+  queueStatus: "all", // 큐 상태 거르기(저장하지 않는다)
 };
 
 let CACHE = {}; // 사전 계산 결과. 파일이 없으면 빈 객체로 둔다.
@@ -817,8 +819,28 @@ function viewQueue() {
       custom: index >= CASES.length,
     };
   });
-  const sorted = L.sortQueue(rows);
+  const query = runtime.queueQuery.trim().toLowerCase();
+  const matches = (r) =>
+    (runtime.queueStatus === "all" || r.status === runtime.queueStatus) &&
+    (query === "" || [r.caseObj.title, r.caseObj.team, r.caseObj.applicant, r.caseObj.id].some((v) => String(v ?? "").toLowerCase().includes(query)));
+  const sorted = L.sortQueue(rows.filter(matches));
   const count = (status) => rows.filter((r) => r.status === status).length;
+  const setStatus = (status) => {
+    runtime.queueStatus = runtime.queueStatus === status ? "all" : status;
+    render();
+  };
+  const chip = (status, label) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: `chip chip-btn${status === "error" ? " chip-danger" : ""}${runtime.queueStatus === status ? " on" : ""}`,
+        id: `chip-${status}`,
+        "aria-pressed": runtime.queueStatus === status ? "true" : "false",
+        onclick: () => setStatus(status),
+      },
+      `${label} ${count(status)}`,
+    );
   const cachedCount = CASES.filter((c) => cacheFor(c.id, "extract")).length;
 
   const tableRows = sorted.map((row) => {
@@ -872,10 +894,10 @@ function viewQueue() {
           "p",
           { class: "chip-row" },
           h("span", { class: "chip chip-strong" }, `신청 ${cases.length}건`),
-          h("span", { class: "chip" }, `대기 ${count("waiting")}`),
-          h("span", { class: "chip" }, `확인 필요 ${count("needs_check")}`),
-          h("span", { class: "chip" }, `확정 ${count("confirmed")}`),
-          count("error") > 0 ? h("span", { class: "chip chip-danger" }, `오류 ${count("error")}`) : null,
+          chip("waiting", "대기"),
+          chip("needs_check", "확인 필요"),
+          chip("confirmed", "확정"),
+          count("error") > 0 ? chip("error", "오류") : null,
         ),
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
@@ -887,8 +909,56 @@ function viewQueue() {
       `사전 계산 결과: 시드 ${CASES.length}건 중 ${cachedCount}건 준비됨. 실시간 호출이 실패하면 이 결과로 넘어가고 "사전 계산 결과"라고 표시해요.`,
     ),
     runtime.storageFailed ? h("p", { class: "alert alert-warn" }, "브라우저 저장소에 쓸 수 없어 새로고침하면 진행 상태가 사라져요.") : null,
+    h(
+      "div",
+      { class: "queue-filter", role: "search" },
+      h("label", { for: "queue-search", class: "sr-only" }, "건 검색"),
+      h("input", {
+        type: "search",
+        id: "queue-search",
+        placeholder: "제목·팀·신청자로 찾기",
+        value: runtime.queueQuery,
+        oninput: (ev) => {
+          runtime.queueQuery = String(ev.target.value ?? "").slice(0, 100);
+          render();
+        },
+      }),
+      h("label", { for: "queue-status", class: "sr-only" }, "상태로 거르기"),
+      h(
+        "select",
+        {
+          id: "queue-status",
+          onchange: (ev) => {
+            runtime.queueStatus = ev.target.value;
+            render();
+          },
+        },
+        [["all", "모든 상태"], ["needs_check", "확인 필요"], ["waiting", "대기"], ["confirmed", "확정"], ["error", "오류"]].map(([value, label]) =>
+          h("option", { value, selected: runtime.queueStatus === value }, label),
+        ),
+      ),
+      sorted.length !== rows.length
+        ? [
+            h("span", { class: "muted small" }, `${rows.length}건 중 ${sorted.length}건`),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "link-btn",
+                id: "queue-filter-clear",
+                onclick: () => {
+                  runtime.queueQuery = "";
+                  runtime.queueStatus = "all";
+                  render();
+                },
+              },
+              "거르기 지우기",
+            ),
+          ]
+        : null,
+    ),
     table({
-      caption: "심사 대상 목록",
+      caption: "심사 대상 목록(줄 어디를 눌러도 열려요)",
       cardify: true,
       columns: [
         { label: "건" },
@@ -904,6 +974,7 @@ function viewQueue() {
         { label: "관리" },
       ],
       rows: tableRows,
+      empty: "조건에 맞는 건이 없어요.",
     }),
   );
 }
