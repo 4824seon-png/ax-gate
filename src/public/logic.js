@@ -771,11 +771,11 @@ export function buildCaseFromInput(input, id) {
   const sample = typeof input.sample === "string" ? input.sample.replace(/\s+$/, "") : "";
 
   if (title === "") errors.title = "제목을 입력해 주세요.";
-  else if (title.length > 200) errors.title = "제목은 200자까지 입력할 수 있습니다.";
+  else if (title.length > 200) errors.title = "제목은 200자까지 입력할 수 있어요.";
   if (description === "") errors.description = "업무 설명을 입력해 주세요.";
-  else if (description.length > INPUT_LIMITS.description) errors.description = `설명은 ${fmtNumber(INPUT_LIMITS.description)}자까지 입력할 수 있습니다.`;
-  if (prompt.length > INPUT_LIMITS.prompt) errors.prompt = `프롬프트는 ${fmtNumber(INPUT_LIMITS.prompt)}자까지 입력할 수 있습니다.`;
-  if (sample.length > INPUT_LIMITS.sample) errors.sample = `샘플은 ${fmtNumber(INPUT_LIMITS.sample)}자까지 입력할 수 있습니다.`;
+  else if (description.length > INPUT_LIMITS.description) errors.description = `설명은 ${fmtNumber(INPUT_LIMITS.description)}자까지 입력할 수 있어요.`;
+  if (prompt.length > INPUT_LIMITS.prompt) errors.prompt = `프롬프트는 ${fmtNumber(INPUT_LIMITS.prompt)}자까지 입력할 수 있어요.`;
+  if (sample.length > INPUT_LIMITS.sample) errors.sample = `샘플은 ${fmtNumber(INPUT_LIMITS.sample)}자까지 입력할 수 있어요.`;
 
   const form = {};
   for (const [key, label] of NUMBER_FIELDS) {

@@ -158,8 +158,8 @@ async function postJson(path, body) {
   } catch (err) {
     throw apiError(
       err && err.name === "AbortError"
-        ? `응답이 ${FETCH_TIMEOUT_MS / 1000}초 안에 오지 않아 호출을 중단했습니다.`
-        : "서버에 연결하지 못했습니다.",
+        ? `응답이 ${FETCH_TIMEOUT_MS / 1000}초 안에 오지 않아 호출을 중단했어요.`
+        : "서버에 연결하지 못했어요.",
       "network",
     );
   } finally {
@@ -172,7 +172,7 @@ async function postJson(path, body) {
     data = null;
   }
   if (!res.ok) {
-    const message = isObject(data) && typeof data.error === "string" && data.error !== "" ? data.error : `서버가 오류를 돌려주었습니다(HTTP ${res.status}).`;
+    const message = isObject(data) && typeof data.error === "string" && data.error !== "" ? data.error : `서버가 오류를 돌려줬어요(HTTP ${res.status}).`;
     throw apiError(message, isObject(data) && typeof data.code === "string" ? data.code : "server");
   }
   return data;
@@ -255,17 +255,17 @@ async function runAiStep(caseId, step) {
       info = {
         source: "error",
         code: "nocache",
-        error: "이 건에는 사전 계산 결과가 없습니다. 실행 방식을 '실시간 호출'로 바꾼 뒤 다시 시도하세요.",
+        error: "이 건에는 사전 계산 결과가 없어요. 실행 방식을 '실시간 호출'로 바꾼 뒤 다시 시도하세요.",
       };
     }
   } else {
     try {
       const data = await postJson(L.API_PATHS[step], body);
-      if (!isValidResult(step, data)) throw apiError("서버 응답 형식이 올바르지 않습니다.", "server");
+      if (!isValidResult(step, data)) throw apiError("서버 응답 형식이 올바르지 않아요.", "server");
       result = data;
       info = { source: "live" };
     } catch (err) {
-      const message = err && typeof err.message === "string" && err.message !== "" ? err.message : "알 수 없는 오류가 발생했습니다.";
+      const message = err && typeof err.message === "string" && err.message !== "" ? err.message : "알 수 없는 오류가 발생했어요.";
       const code = err && typeof err.code === "string" ? err.code : "server";
       if (cached) {
         result = cached;
@@ -338,7 +338,7 @@ async function runAnalysis(caseId) {
     setReview(caseId, review);
   } catch (err) {
     console.error(err);
-    toast("실행 중 오류가 발생했습니다. 다시 시도해 주세요.");
+    toast("실행 중 오류가 발생했어요. 다시 시도해 주세요.");
   } finally {
     runtime.run = null;
     render();
@@ -359,7 +359,7 @@ async function runDocuments(caseId) {
     }
   } catch (err) {
     console.error(err);
-    toast("요청서 초안 생성 중 오류가 발생했습니다. 다시 시도해 주세요.");
+    toast("요청서 초안 생성 중 오류가 발생했어요. 다시 시도해 주세요.");
   } finally {
     runtime.run = null;
     render();
@@ -471,7 +471,7 @@ function onSkipRegistry(caseId) {
 
 function onResetCase(caseId) {
   if (runtime.run) return;
-  if (!window.confirm("이 건의 심사 결과, 수정 기록, 판정을 지우고 처음부터 다시 심사할까요? 대장에 등록한 항목은 남습니다.")) return;
+  if (!window.confirm("이 건의 심사 결과, 수정 기록, 판정을 지우고 처음부터 다시 심사할까요? 대장에 등록한 항목은 남아요.")) return;
   delete state.reviews[caseId];
   saveJson(KEYS.reviews, state.reviews);
   render();
@@ -507,7 +507,7 @@ function onRegister(caseId) {
       { at, no: 7, actor: "human", text: `대장에 ${existing ? "다시 " : ""}등록 · ${entry.name} · Tier ${entry.tier} · 범위 ${L.SCOPE_LABELS[entry.scope] ?? entry.scope}`, kind: "ok" },
     ),
   );
-  toast(`대장에 등록했습니다: ${entry.name}`);
+  toast(`대장에 등록했어요: ${entry.name}`);
   render();
 }
 
@@ -561,7 +561,7 @@ function onDeleteCase(caseId) {
 
 function onResetAll() {
   if (runtime.run) {
-    toast("단계를 실행하는 중에는 초기화할 수 없습니다.");
+    toast("단계를 실행하는 중에는 초기화할 수 없어요.");
     return;
   }
   if (!window.confirm("모든 심사 결과, 직접 입력한 건, 대장 등록분, 바꾼 가정값을 지우고 처음 상태로 되돌릴까요?")) return;
@@ -577,7 +577,7 @@ function onResetAll() {
   runtime.draftErrors = {};
   runtime.assumptionError = "";
   loadState();
-  toast("처음 상태로 되돌렸습니다.");
+  toast("처음 상태로 되돌렸어요.");
   if (parseRoute().name === "queue") render();
   else window.location.hash = "#/queue";
 }
@@ -755,7 +755,7 @@ function viewQueue() {
           "p",
           { class: "lead" },
           `신청 ${cases.length}건 · 대기 ${count("waiting")}건 · 확인 필요 ${count("needs_check")}건 · 확정 ${count("confirmed")}건. `,
-          "확인이 필요한 건이 위에, 그다음 대기·확정 건이 접수 순으로 놓입니다.",
+          "확인이 필요한 건이 위에, 그다음 대기·확정 건이 접수 순으로 놓여요.",
         ),
       ),
       h("a", { class: "btn btn-primary", href: "#/new", id: "btn-new-case" }, "직접 입력"),
@@ -763,9 +763,9 @@ function viewQueue() {
     h(
       "p",
       { class: "muted small" },
-      `사전 계산 결과: 시드 ${CASES.length}건 중 ${cachedCount}건 준비됨. 실시간 호출이 실패하면 이 결과로 넘어가고 "사전 계산 결과"라고 표시합니다.`,
+      `사전 계산 결과: 시드 ${CASES.length}건 중 ${cachedCount}건 준비됨. 실시간 호출이 실패하면 이 결과로 넘어가고 "사전 계산 결과"라고 표시해요.`,
     ),
-    runtime.storageFailed ? h("p", { class: "alert alert-warn" }, "브라우저 저장소에 쓸 수 없어 새로고침하면 진행 상태가 사라집니다.") : null,
+    runtime.storageFailed ? h("p", { class: "alert alert-warn" }, "브라우저 저장소에 쓸 수 없어 새로고침하면 진행 상태가 사라져요.") : null,
     table({
       caption: "심사 대상 목록",
       cardify: true,
@@ -794,8 +794,8 @@ function viewCase(route) {
     return h(
       "div",
       { class: "page" },
-      h("h1", null, "건을 찾을 수 없습니다"),
-      h("p", null, "주소의 건 id가 목록에 없습니다. 직접 입력한 건을 지웠거나 전체 초기화를 했을 수 있습니다."),
+      h("h1", null, "건을 찾을 수 없어요"),
+      h("p", null, "주소의 건 id가 목록에 없어요. 직접 입력한 건을 지웠거나 전체 초기화를 했을 수 있어요."),
       h("a", { class: "btn", href: "#/queue" }, "심사 큐로 돌아가기"),
     );
   }
@@ -851,11 +851,11 @@ function costSummary(ctx) {
       h(
         "p",
         { class: "muted small" },
-        `사전 계산 결과 ${calls.cachedCount}회는 이번에 모델을 부르지 않았습니다(생성 당시 비용 ${L.fmtUsd(calls.cachedUsd)}).`,
+        `사전 계산 결과 ${calls.cachedCount}회는 이번에 모델을 부르지 않았어요(생성 당시 비용 ${L.fmtUsd(calls.cachedUsd)}).`,
       ),
     );
   }
-  if (calls.unpriced > 0) lines.push(h("p", { class: "muted small" }, `단가표에 없는 모델 ${calls.unpriced}회는 합계에서 빠졌습니다.`));
+  if (calls.unpriced > 0) lines.push(h("p", { class: "muted small" }, `단가표에 없는 모델 ${calls.unpriced}회는 합계에서 빠졌어요.`));
   return h("div", { class: "cost-summary" }, lines);
 }
 
@@ -882,7 +882,7 @@ function stepLogAside(ctx) {
   const entries = review.log;
   const logList =
     entries.length === 0
-      ? h("p", { class: "muted small" }, "아직 실행한 단계가 없습니다. 실제로 실행한 단계만 여기에 쌓입니다.")
+      ? h("p", { class: "muted small" }, "아직 실행한 단계가 없어요. 실제로 실행한 단계만 여기에 쌓여요.")
       : h(
           "ol",
           { class: "log" },
@@ -972,42 +972,42 @@ function nextActionBar(ctx) {
     h("button", { type: "button", class: "btn btn-primary btn-large", id: btnId, disabled, onclick }, label);
   if (running) {
     const def = L.STEP_DEFS.find((d) => d.id === running);
-    title = `${def ? def.name : "단계"} 실행 중입니다`;
-    detail = "끝나면 다음 할 일이 여기에 나옵니다.";
+    title = `${def ? def.name : "단계"} 실행 중이에요`;
+    detail = "끝나면 다음 할 일이 여기에 나와요.";
     button = h("span", { class: "next-spinner" }, spinner());
   } else if (!review.evaluated) {
     const started = review.scanDone || Boolean(review.extract);
     title = started ? "심사를 이어서 실행하세요" : "심사를 시작하세요";
-    detail = "신청서와 실물을 검사하고, 사실을 뽑고, 등급·비용·검토 부서를 계산합니다.";
+    detail = "신청서와 실물을 검사하고, 사실을 뽑고, 등급·비용·검토 부서를 계산해요.";
     button = primary(started ? "이어서 실행" : "심사 시작", () => runAnalysis(id), busy);
   } else if (!review.confirmed) {
     const questions = Array.isArray(assessment?.questions) ? assessment.questions.length : 0;
     title = questions > 0 ? `확인이 필요한 항목 ${questions}개에 답하고 판정을 확정하세요` : "사실과 판정을 확인하고 확정하세요";
-    detail = "확정은 담당자만 할 수 있습니다. 확정하면 부서별 요청서 초안이 만들어집니다.";
+    detail = "확정은 담당자만 할 수 있어요. 확정하면 부서별 요청서 초안이 만들어져요.";
     button = primary("담당자 확인으로 이동", go("review"));
   } else {
     const gate = L.departmentGate(review.confirmed.assessment, review.replies);
     const registered = state.registry.some((r) => r.caseId === id);
     const registrable = L.canRegister(review.confirmed.verdict);
     if (registered) {
-      title = "심사가 끝났습니다. 대장에 등록됐습니다";
-      detail = "보고서는 아래에서 복사하거나 인쇄할 수 있습니다.";
+      title = "심사가 끝났어요. 대장에 등록됐어요";
+      detail = "보고서는 아래에서 복사하거나 인쇄할 수 있어요.";
       button = h("a", { class: "btn btn-primary btn-large", href: "#/registry", id: "next-action" }, "대장 보기");
     } else if (gate.rejected.length > 0) {
-      title = `반려한 부서가 있습니다(${gate.rejected.map((d) => d.name).join(", ")})`;
+      title = `반려한 부서가 있어요(${gate.rejected.map((d) => d.name).join(", ")})`;
       detail = "확정을 취소하고 조건을 고친 뒤 다시 심사하세요.";
       button = primary("담당자 확인으로 이동", go("review"));
     } else if (gate.pending.length > 0) {
-      title = `부서 ${gate.required.length}곳 중 ${gate.pending.length}곳의 회신을 기다리고 있습니다`;
-      detail = "모든 부서가 승인해야 대장에 등록할 수 있습니다. 받은 회신을 기록하세요.";
+      title = `부서 ${gate.required.length}곳 중 ${gate.pending.length}곳의 회신을 기다리고 있어요`;
+      detail = "모든 부서가 승인해야 대장에 등록할 수 있어요. 받은 회신을 기록하세요.";
       button = primary("부서 회신 기록으로 이동", go("report"));
     } else if (registrable) {
-      title = gate.required.length > 0 ? "모든 부서가 승인했습니다. 대장에 등록하세요" : "확인할 부서가 없습니다. 대장에 등록하세요";
+      title = gate.required.length > 0 ? "모든 부서가 승인했어요. 대장에 등록하세요" : "확인할 부서가 없어요. 대장에 등록하세요";
       detail = `Tier ${review.confirmed.assessment.tier} · ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}`;
       button = primary("대장에 등록", () => onRegister(id), busy, "next-register");
     } else {
-      title = `심사가 끝났습니다. 판정: ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}`;
-      detail = "이 판정은 새 봇이 생기지 않으므로 대장에 등록하지 않습니다.";
+      title = `심사가 끝났어요. 판정: ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}`;
+      detail = "이 판정은 새 봇이 생기지 않으므로 대장에 등록하지 않아요.";
       button = primary("보고서 보기", go("report"));
     }
   }
@@ -1061,13 +1061,13 @@ function caseHead(ctx) {
     running
       ? h("p", { class: "run-progress", role: "status" }, spinner(), " ", h("span", { id: "run-elapsed" }, "실행 중"))
       : otherRunning
-        ? h("p", { class: "muted small" }, `다른 건(${otherRunning.title})을 실행하는 중입니다. 끝난 뒤에 시작할 수 있습니다.`)
+        ? h("p", { class: "muted small" }, `다른 건(${otherRunning.title})을 실행하는 중이에요. 끝난 뒤에 시작할 수 있어요.`)
         : null,
     h(
       "p",
       { class: "muted small" },
-      `실행 방식: ${state.mode === "cache" ? "사전 계산 결과" : "실시간 호출"}(화면 위에서 바꿀 수 있습니다) · 이 건의 사전 계산 결과: ${hasCache ? "있음" : "없음"}`,
-      state.mode === "live" ? " · 실시간 호출이 실패하면 사전 계산 결과로 넘어갑니다." : "",
+      `실행 방식: ${state.mode === "cache" ? "사전 계산 결과" : "실시간 호출"}(화면 위에서 바꿀 수 있어요) · 이 건의 사전 계산 결과: ${hasCache ? "있음" : "없음"}`,
+      state.mode === "live" ? " · 실시간 호출이 실패하면 사전 계산 결과로 넘어가요." : "",
     ),
   );
 }
@@ -1111,7 +1111,7 @@ function secArtifacts(ctx) {
   const { caseObj, review, scanResult } = ctx;
   const body = caseObj.artifacts
     ? [
-        h("p", { class: "muted small" }, "화면에는 탐지된 값을 가린 텍스트만 보여 주고, 서버에도 가린 텍스트만 보냅니다. 탐지된 줄은 ① 실행 뒤에 강조됩니다."),
+        h("p", { class: "muted small" }, "화면에는 탐지된 값을 가린 텍스트만 보여 주고, 서버에도 가린 텍스트만 보내요. 탐지된 줄은 ① 실행 뒤에 강조돼요."),
         h(
           "div",
           { class: "viewer-pair" },
@@ -1119,7 +1119,7 @@ function secArtifacts(ctx) {
           viewer("sample", "샘플", scanResult.masked.sample, review.scanDone ? hitsFor(scanResult, "sample") : null),
         ),
       ]
-    : h("p", { class: "muted" }, "실물(프롬프트·샘플)이 제출되지 않았습니다. 결정적 검사는 자유 서술만 보고, 비용은 신청서의 추정 글자 수로 계산합니다.");
+    : h("p", { class: "muted" }, "실물(프롬프트·샘플)이 제출되지 않았어요. 결정적 검사는 자유 서술만 보고, 비용은 신청서의 추정 글자 수로 계산해요.");
   return h(
     "section",
     { class: "panel no-print", id: "sec-artifacts", "aria-labelledby": "sec-artifacts-h" },
@@ -1147,7 +1147,7 @@ function panel(no, ctx, options, ...body) {
 }
 
 function pendingNote(ctx, id, text) {
-  if (ctx.running === id) return h("p", { class: "running-note" }, spinner(), " 실행 중입니다…");
+  if (ctx.running === id) return h("p", { class: "running-note" }, spinner(), " 실행 중이에요…");
   return h("p", { class: "muted" }, text);
 }
 
@@ -1176,8 +1176,8 @@ function aiMetaBlock(step, ctx) {
       const generatedAt = isObject(CACHE[caseObj.id]) ? L.fmtDateTime(CACHE[caseObj.id].generatedAt) : "";
       const reason =
         info?.reason === "error"
-          ? `실시간 호출이 실패해 사전 계산 결과로 넘어갔습니다. 오류 사유: ${info.error} (${ERROR_CODE_LABELS[info.code] ?? info.code})`
-          : "실행 방식이 '사전 계산 결과'라 모델을 부르지 않았습니다.";
+          ? `실시간 호출이 실패해 사전 계산 결과로 넘어갔어요. 오류 사유: ${info.error} (${ERROR_CODE_LABELS[info.code] ?? info.code})`
+          : "실행 방식이 '사전 계산 결과'라 모델을 부르지 않았어요.";
       out.push(
         h("p", { class: "cache-note" }, badge("사전 계산 결과", "cache"), " ", reason, generatedAt ? ` 생성 시각 ${generatedAt}.` : ""),
       );
@@ -1190,7 +1190,7 @@ function aiMetaBlock(step, ctx) {
         "div",
         { class: "alert alert-danger", role: "alert" },
         h("p", null, h("strong", null, "오류: "), info.error, ` (${ERROR_CODE_LABELS[info.code] ?? info.code})`),
-        info.code === "nocache" ? null : h("p", { class: "small" }, "실시간 호출이 실패했고 이 건의 사전 계산 결과도 없어 넘어갈 수 없습니다."),
+        info.code === "nocache" ? null : h("p", { class: "small" }, "실시간 호출이 실패했고 이 건의 사전 계산 결과도 없어 넘어갈 수 없어요."),
         h(
           "div",
           { class: "alert-actions" },
@@ -1208,7 +1208,7 @@ function aiMetaBlock(step, ctx) {
 function secScan(ctx) {
   const { review, scanResult, caseObj } = ctx;
   if (!review.scanDone) {
-    return panel(1, ctx, {}, pendingNote(ctx, "scan", "'심사 시작'을 누르면 브라우저가 자유 서술·프롬프트·샘플에서 키·토큰, 이메일·전화번호·주민등록번호·카드번호, 사내 인프라 정보(사설 IP, 사내 도메인, 접속 주소)를 정규식으로 찾습니다. 모델은 쓰지 않습니다."));
+    return panel(1, ctx, {}, pendingNote(ctx, "scan", "'심사 시작'을 누르면 브라우저가 자유 서술·프롬프트·샘플에서 키·토큰, 이메일·전화번호·주민등록번호·카드번호, 사내 인프라 정보(사설 IP, 사내 도메인, 접속 주소)를 정규식으로 찾아요. 모델은 쓰지 않아요."));
   }
   const mismatch = L.describeMismatch(scanResult, FINDING_LABELS);
   const secrets = L.describeSecrets(scanResult, FINDING_LABELS);
@@ -1237,12 +1237,12 @@ function secScan(ctx) {
       caption: "탐지 목록(위치를 누르면 해당 줄로 이동)",
       columns: [{ label: "종류" }, { label: "위치" }, { label: "가린 미리보기" }],
       rows,
-      empty: "탐지된 키·이메일·전화번호가 없습니다.",
+      empty: "탐지된 키·이메일·전화번호가 없어요.",
     }),
     h(
       "p",
       { class: "muted small" },
-      "정규식이 찾은 개인정보와 사내 인프라 정보는 AI가 낮출 수 없는 하한입니다. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못합니다.",
+      "정규식이 찾은 개인정보와 사내 인프라 정보는 AI가 낮출 수 없는 하한이에요. 닉네임이나 채팅 원문처럼 형식이 없는 개인정보는 정규식으로 잡지 못해요.",
     ),
   );
 }
@@ -1252,7 +1252,7 @@ function secExtract(ctx) {
   const ex = review.extract;
   const actor = ex && isObject(ex.meta) && ex.meta.model ? `AI · ${ex.meta.model}` : "AI";
   if (!ex) {
-    return panel(2, ctx, { actor }, aiMetaBlock("extract", ctx), pendingNote(ctx, "extract", "AI가 업무를 단계로 나누고 사실 6개를 인용문과 함께 뽑습니다. 인용문은 서버가 원문과 대조하고, 등급을 낮추는 값은 두 번째 AI 호출이 근거가 되는지 다시 검증합니다."));
+    return panel(2, ctx, { actor }, aiMetaBlock("extract", ctx), pendingNote(ctx, "extract", "AI가 업무를 단계로 나누고 사실 6개를 인용문과 함께 뽑아요. 인용문은 서버가 원문과 대조하고, 등급을 낮추는 값은 두 번째 AI 호출이 근거가 되는지 다시 검증해요."));
   }
   const modeKind = { auto: "ok", human_review: "warn", human_only: "danger" };
   return panel(
@@ -1272,7 +1272,7 @@ function secExtract(ctx) {
         String(s.reason ?? ""),
       ]),
     }),
-    h("p", { class: "muted small" }, "AI가 뽑은 사실 6개는 ⑤ 담당자 확인의 표에 인용문·근거 종류·검증 결과와 함께 나옵니다."),
+    h("p", { class: "muted small" }, "AI가 뽑은 사실 6개는 ⑤ 담당자 확인의 표에 인용문·근거 종류·검증 결과와 함께 나와요."),
   );
 }
 
@@ -1288,13 +1288,13 @@ function secRegistry(ctx) {
       { actor },
       aiMetaBlock("registry", ctx),
       info?.skipped === true
-        ? h("p", { class: "alert alert-warn" }, "담당자가 대장 대조를 건너뛰었습니다. 권고는 '신규'로 계산합니다.")
-        : pendingNote(ctx, "registry", "AI가 기존 봇 대장(시드 + 화면에서 등록한 건)과 단계가 겹치는지 대조합니다."),
+        ? h("p", { class: "alert alert-warn" }, "담당자가 대장 대조를 건너뛰었어요. 권고는 '신규'로 계산해요.")
+        : pendingNote(ctx, "registry", "AI가 기존 봇 대장(시드 + 화면에서 등록한 건)과 단계가 겹치는지 대조해요."),
     );
   }
   const byId = new Map(allRegistryEntries().map((e) => [e.id, e]));
   const matches = rg.matches.filter((m) => isObject(m) && m.overlap !== "none");
-  const cachedNote = info?.source === "cache" ? " 사전 계산 결과는 시드 대장과만 대조한 것입니다." : "";
+  const cachedNote = info?.source === "cache" ? " 사전 계산 결과는 시드 대장과만 대조한 거예요." : "";
   const comparedNote = info?.source === "live" && typeof info.compared === "number" ? `대조한 대장 ${info.compared}건${info.omitted ? `(상한 초과로 ${info.omitted}건 제외)` : ""}.` : "";
   return panel(
     3,
@@ -1321,7 +1321,7 @@ function secRegistry(ctx) {
           String(m.reason ?? ""),
         ];
       }),
-      empty: "겹치는 봇이 없습니다.",
+      empty: "겹치는 봇이 없어요.",
     }),
   );
 }
@@ -1344,7 +1344,7 @@ function changeBanner(review, where) {
 function secRules(ctx) {
   const { assessment, review, caseObj } = ctx;
   if (!assessment) {
-    return panel(4, ctx, {}, pendingNote(ctx, "rules", "등급, 비용, 확인 필요 항목, 판정 제안은 AI가 아니라 규칙(rules.js)이 계산합니다."));
+    return panel(4, ctx, {}, pendingNote(ctx, "rules", "등급, 비용, 확인 필요 항목, 판정 제안은 AI가 아니라 규칙(rules.js)이 계산해요."));
   }
   const form = mergedForm(caseObj, review);
   return panel(
@@ -1370,13 +1370,13 @@ function secRules(ctx) {
     h("h3", null, `승격 조건 체크리스트(${assessment.conditions.length}개)`),
     assessment.conditions.length > 0
       ? h("ul", { class: "checklist" }, assessment.conditions.map((c) => h("li", null, h("span", { class: "check-box", "aria-hidden": "true" }), h("span", null, c), h("span", { class: "muted small" }, " 충족 전"))))
-      : h("p", { class: "muted" }, "붙는 조건이 없습니다."),
+      : h("p", { class: "muted" }, "붙는 조건이 없어요."),
     h("h3", null, `유관부서 라우팅(${assessment.departments.length}곳)`),
-    h("p", { class: "muted small" }, "확인된 사실과 정규식 검사 결과로 규칙이 검토 부서를 고릅니다. 확정 뒤 AI가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록할 수 있습니다."),
+    h("p", { class: "muted small" }, "확인된 사실과 정규식 검사 결과로 규칙이 검토 부서를 골라요. 확정 뒤 AI가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록할 수 있어요."),
     departmentList(assessment.departments),
     h("h3", null, "비용"),
     dl(L.buildCostRows(assessment.cost, form), "kv kv-grid cost-kv"),
-    h("p", { class: "muted small" }, "시급·환율·글자당 토큰·보수 계수는 가정값입니다. 토큰 수는 글자 수로 어림한 값이며 실측이 아닙니다."),
+    h("p", { class: "muted small" }, "시급·환율·글자당 토큰·보수 계수는 가정값이에요. 토큰 수는 글자 수로 어림한 값이며 실측이 아니에요."),
     h(
       "div",
       { class: "three-col" },
@@ -1388,7 +1388,7 @@ function secRules(ctx) {
 
 /** 검토 부서 목록(이유와 확인 요청). replies가 있으면 회신 상태도 보여 준다. */
 function departmentList(departments, extra = null) {
-  if (departments.length === 0) return h("p", { class: "muted" }, "따로 확인할 부서가 없습니다.");
+  if (departments.length === 0) return h("p", { class: "muted" }, "따로 확인할 부서가 없어요.");
   return h(
     "ul",
     { class: "dept-list" },
@@ -1424,7 +1424,7 @@ function segButtons({ idPrefix, label, current, disabled, onPick }) {
 function secReview(ctx) {
   const { assessment, review, caseObj, locked, busy } = ctx;
   if (!assessment) {
-    return panel(5, ctx, {}, pendingNote(ctx, "review", "④까지 끝나면 담당자가 사실을 확인·수정하고 판정을 확정합니다."));
+    return panel(5, ctx, {}, pendingNote(ctx, "review", "④까지 끝나면 담당자가 사실을 확인·수정하고 판정을 확정해요."));
   }
   const id = caseObj.id;
   const form = mergedForm(caseObj, review);
@@ -1513,19 +1513,19 @@ function secReview(ctx) {
           "div",
           { class: "alert alert-ok" },
           h("strong", null, "확정됨: "),
-          `${L.fmtDateTime(review.confirmed.at)} · ${L.tierText(assessment.tier)} · 판정 ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}. 아래 값은 확정 시점의 것이며 고치려면 확정을 취소해야 합니다. `,
+          `${L.fmtDateTime(review.confirmed.at)} · ${L.tierText(assessment.tier)} · 판정 ${VERDICTS[review.confirmed.verdict] ?? review.confirmed.verdict}. 아래 값은 확정 시점의 것이며 고치려면 확정을 취소해야 해요. `,
           h("button", { type: "button", class: "btn btn-small", id: "btn-reopen", disabled: busy, onclick: () => onReopen(id) }, "확정 취소하고 다시 수정"),
         )
       : null,
     changeBanner(review, "review"),
     h("h3", null, `확인 필요 항목(${assessment.questions.length}개)`),
     assessment.questions.length > 0
-      ? [h("p", { class: "muted small" }, "값이 비어 있거나 '모름'이라 등급·조건을 바꿀 수 있는 항목만 규칙이 골라 묻습니다. 여기서 바로 답할 수 있습니다."), h("ul", { class: "questions" }, questionItems), inputWarning()]
-      : h("p", { class: "muted" }, "되물을 항목이 없습니다."),
+      ? [h("p", { class: "muted small" }, "값이 비어 있거나 '모름'이라 등급·조건을 바꿀 수 있는 항목만 규칙이 골라 물어요. 여기서 바로 답할 수 있어요."), h("ul", { class: "questions" }, questionItems), inputWarning()]
+      : h("p", { class: "muted" }, "되물을 항목이 없어요."),
     h("h3", null, `사실 ${FACT_KEYS.length}개`),
-    h("p", { class: "muted small" }, "인용문은 두 번 확인합니다: 원문에 글자 그대로 있는지(코드), 그 값을 실제로 뒷받침하는지(두 번째 AI 호출). 등급을 낮추는 값은 둘 다 통과해야 인정합니다."),
+    h("p", { class: "muted small" }, "인용문은 두 번 확인해요: 원문에 글자 그대로 있는지(코드), 그 값을 실제로 뒷받침하는지(두 번째 AI 호출). 등급을 낮추는 값은 둘 다 통과해야 인정해요."),
     table({
-      caption: "사실 표: 예/아니오로 고치면 등급·비용·조건이 즉시 다시 계산됩니다",
+      caption: "사실 표: 예/아니오로 고치면 등급·비용·조건이 즉시 다시 계산돼요",
       cardify: true,
       columns: [{ label: "질문" }, { label: "값" }, { label: "근거 인용문" }, { label: "출처" }, { label: "근거 종류·검증" }, { label: "값의 출처" }, { label: "수정" }],
       rows: factRows,
@@ -1543,7 +1543,7 @@ function secReview(ctx) {
           { id: "ov-accountType", disabled: locked, onchange: (e) => onFormEdit(id, "accountType", e.target.value) },
           Object.entries(L.ACCOUNT_LABELS).map(([value, label]) => h("option", { value, selected: form.accountType === value }, label)),
         ),
-        h("p", { class: "hint" }, `신청서 값: ${L.ACCOUNT_LABELS[caseObj.form?.accountType] ?? L.ACCOUNT_LABELS.none} · 신청자가 전환을 마친 것을 확인했을 때 고칩니다. 이미 보낸 데이터에 대한 소급 조치는 고쳐도 남습니다.`),
+        h("p", { class: "hint" }, `신청서 값: ${L.ACCOUNT_LABELS[caseObj.form?.accountType] ?? L.ACCOUNT_LABELS.none} · 신청자가 전환을 마친 것을 확인했을 때 고쳐요. 이미 보낸 데이터에 대한 소급 조치는 고쳐도 남아요.`),
       ),
       h(
         "div",
@@ -1557,14 +1557,14 @@ function secReview(ctx) {
           value: typeof form.backupOwner === "string" ? form.backupOwner : "",
           onchange: (e) => onFormEdit(id, "backupOwner", e.target.value),
         }),
-        h("p", { class: "hint" }, `신청서 값: ${caseObj.form?.backupOwner || "(미지정)"} · 입력 뒤 Enter 또는 칸 밖을 누르면 반영됩니다.`),
+        h("p", { class: "hint" }, `신청서 값: ${caseObj.form?.backupOwner || "(미지정)"} · 입력 뒤 Enter 또는 칸 밖을 누르면 반영돼요.`),
         inputWarning(),
       ),
     ),
     h("h3", null, `수정 기록(${review.edits.length}건)`),
     review.edits.length > 0
       ? h("ol", { class: "edit-log" }, review.edits.map((e) => h("li", null, h("time", { datetime: e.at }, L.fmtDateTime(e.at)), " · ", h("code", null, e.text))))
-      : h("p", { class: "muted" }, "아직 담당자가 고친 값이 없습니다."),
+      : h("p", { class: "muted" }, "아직 담당자가 고친 값이 없어요."),
     h("h3", null, "판정"),
     h(
       "div",
@@ -1579,7 +1579,7 @@ function secReview(ctx) {
           Object.entries(VERDICTS).map(([value, label]) => h("option", { value, selected: chosen === value }, value === suggested ? `${label} (규칙 제안)` : label)),
         ),
         h("p", { class: "hint" }, `제안 이유: ${assessment.verdictReason}`),
-        chosen !== suggested ? h("p", { class: "alert alert-warn small" }, `규칙 제안(${VERDICTS[suggested]})과 다른 판정입니다. 이유를 메모에 적어 주세요.`) : null,
+        chosen !== suggested ? h("p", { class: "alert alert-warn small" }, `규칙 제안(${VERDICTS[suggested]})과 다른 판정이에요. 이유를 메모에 적어 주세요.`) : null,
       ),
       h(
         "div",
@@ -1617,7 +1617,7 @@ function secDocuments(ctx) {
   const info = review.stepInfo.documents;
   const actor = docs && isObject(docs.meta) && docs.meta.model ? `AI · ${docs.meta.model}` : "AI";
   if (!review.confirmed) {
-    return panel(6, ctx, { actor }, pendingNote(ctx, "documents", "담당자가 확정하면 AI가 심사 결과 요약과, 규칙이 고른 부서마다 보낼 확인 요청서 초안을 씁니다."));
+    return panel(6, ctx, { actor }, pendingNote(ctx, "documents", "담당자가 확정하면 AI가 심사 결과 요약과, 규칙이 고른 부서마다 보낼 확인 요청서 초안을 써요."));
   }
   if (!docs) {
     return panel(
@@ -1625,7 +1625,7 @@ function secDocuments(ctx) {
       ctx,
       { actor },
       aiMetaBlock("documents", ctx),
-      pendingNote(ctx, "documents", "요청서 초안이 아직 없습니다. 보고서의 표와 수치는 AI 초안 없이도 아래에 조립됩니다."),
+      pendingNote(ctx, "documents", "요청서 초안이 아직 없어요. 보고서의 표와 수치는 AI 초안 없이도 아래에 조립돼요."),
       // 생성 중에 새로고침하면 초안이 없는 채로 남으므로 다시 만들 수 있게 한다(오류일 때는 재시도 버튼이 따로 있다).
       ctx.running !== "documents" && info?.source !== "error"
         ? h("button", { type: "button", class: "btn btn-primary", id: "btn-make-documents", disabled: ctx.busy, onclick: () => runDocuments(ctx.caseObj.id) }, "요청서 초안 만들기")
@@ -1639,19 +1639,19 @@ function secDocuments(ctx) {
     { actor },
     aiMetaBlock("documents", ctx),
     info?.source === "cache" && edited && info.exact !== true
-      ? h("p", { class: "alert alert-warn" }, "사전 계산 결과는 수정 전의 규칙 제안을 기준으로 만든 초안입니다. 담당자가 고친 값·판정·메모는 이 초안 문장에 반영되지 않았습니다(표와 수치는 반영됩니다).")
+      ? h("p", { class: "alert alert-warn" }, "사전 계산 결과는 수정 전의 규칙 제안을 기준으로 만든 초안이에요. 담당자가 고친 값·판정·메모는 이 초안 문장에 반영되지 않았어요(표와 수치는 반영돼요).")
       : null,
     info?.source === "cache" && info.exact === true && edited
-      ? h("p", { class: "muted small" }, "담당자가 고친 값과 같은 조건(등급·승격 조건·검토 부서)으로 미리 만들어 둔 초안입니다.")
+      ? h("p", { class: "muted small" }, "담당자가 고친 값과 같은 조건(등급·승격 조건·검토 부서)으로 미리 만들어 둔 초안이에요.")
       : null,
     info?.source === "cache" && !edited && (review.stepInfo.extract?.source !== "cache" || review.stepInfo.registry?.source !== "cache")
-      ? h("p", { class: "alert alert-warn" }, "이 초안은 사전 계산 당시의 추출·대장 대조 결과로 쓴 문장입니다. 이번 심사의 판정·겹치는 봇과 다를 수 있으며, 판정과 조건은 보고서의 표가 기준입니다.")
+      ? h("p", { class: "alert alert-warn" }, "이 초안은 사전 계산 당시의 추출·대장 대조 결과로 쓴 문장이에요. 이번 심사의 판정·겹치는 봇과 다를 수 있으며, 판정과 조건은 보고서의 표가 기준이에요.")
       : null,
     h("p", { class: "summary" }, h("strong", null, "심사 결과 요약(AI 초안): "), docs.summary),
     h("h3", null, `부서별 확인 요청서(${docs.requests.length}건)`),
-    h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않습니다. 보낼지와 문구는 담당자가 정합니다."),
+    h("p", { class: "alert alert-warn" }, "초안이며 발송되지 않아요. 보낼지와 문구는 담당자가 정해요."),
     docs.requests.length === 0
-      ? h("p", { class: "muted" }, "확인할 부서가 없어 요청서가 없습니다.")
+      ? h("p", { class: "muted" }, "확인할 부서가 없어 요청서가 없어요.")
       : h(
           "div",
           { class: "requests" },
@@ -1664,7 +1664,7 @@ function secDocuments(ctx) {
             ),
           ),
         ),
-    h("p", { class: "muted small" }, "AI가 쓴 문장은 요약과 요청서뿐입니다. 보낼 부서, 보내는 이유, 확인 요청 항목은 규칙이 정하고, 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립합니다."),
+    h("p", { class: "muted small" }, "AI가 쓴 문장은 요약과 요청서뿐이에요. 보낼 부서, 보내는 이유, 확인 요청 항목은 규칙이 정하고, 보고서의 표·수치·조건은 규칙 계산 값을 그대로 조립해요."),
   );
 }
 
@@ -1758,7 +1758,7 @@ function secReport(ctx) {
   const { review, caseObj, busy } = ctx;
   const confirmed = review.confirmed;
   if (!confirmed) {
-    return panel(7, ctx, {}, pendingNote(ctx, "report", "확정하면 부서 회신을 기록하고 보고서를 조립합니다. 모든 부서가 승인하면 대장에 등록할 수 있습니다."));
+    return panel(7, ctx, {}, pendingNote(ctx, "report", "확정하면 부서 회신을 기록하고 보고서를 조립해요. 모든 부서가 승인하면 대장에 등록할 수 있어요."));
   }
   const model = L.buildReportModel({
     caseObj,
@@ -1782,7 +1782,7 @@ function secReport(ctx) {
     ctx,
     { actor: "사람(부서 회신·등록) · 보고서는 브라우저 조립" },
     h("h3", { class: "no-print" }, `부서 회신(${gate.approved.length}/${gate.required.length} 승인)`),
-    h("p", { class: "muted small no-print" }, "부서에서 받은 회신을 기록합니다. 모든 부서가 승인 또는 조건부 승인해야 대장에 등록할 수 있습니다(데모에서는 담당자가 대신 누릅니다)."),
+    h("p", { class: "muted small no-print" }, "부서에서 받은 회신을 기록해요. 모든 부서가 승인 또는 조건부 승인해야 대장에 등록할 수 있어요(데모에서는 담당자가 대신 눌러요)."),
     h(
       "div",
       { class: "no-print" },
@@ -1838,7 +1838,7 @@ function secReport(ctx) {
           class: "btn",
           id: "btn-copy",
           onclick: async () => {
-            toast((await copyText(text)) ? "보고서 텍스트를 복사했습니다." : "복사하지 못했습니다. 아래 '복사용 텍스트 보기'에서 직접 복사해 주세요.");
+            toast((await copyText(text)) ? "보고서 텍스트를 복사했어요." : "복사하지 못했어요. 아래 '복사용 텍스트 보기'에서 직접 복사해 주세요.");
           },
         },
         "보고서 복사",
@@ -1848,17 +1848,17 @@ function secReport(ctx) {
         "span",
         { class: "muted small" },
         !L.canRegister(confirmed.verdict)
-          ? `'${VERDICTS[confirmed.verdict] ?? confirmed.verdict}' 판정은 새 봇이 생기지 않으므로 대장에 올리지 않습니다.`
+          ? `'${VERDICTS[confirmed.verdict] ?? confirmed.verdict}' 판정은 새 봇이 생기지 않으므로 대장에 올리지 않아요.`
           : gate.rejected.length > 0
-            ? `반려한 부서가 있습니다(${gate.rejected.map((d) => d.name).join(", ")}). 확정을 취소하고 다시 심사하세요.`
+            ? `반려한 부서가 있어요(${gate.rejected.map((d) => d.name).join(", ")}). 확정을 취소하고 다시 심사하세요.`
           : gate.pending.length > 0
-            ? `회신을 기다리는 부서 ${gate.pending.length}곳(${gate.pending.map((d) => d.name).join(", ")})이 승인해야 등록할 수 있습니다.`
+            ? `회신을 기다리는 부서 ${gate.pending.length}곳(${gate.pending.map((d) => d.name).join(", ")})이 승인해야 등록할 수 있어요.`
           : registered
             ? ["대장에 등록됨. ", h("a", { href: "#/registry" }, "대장 보기")]
-            : `등록하면 Tier ${confirmed.assessment.tier}, 확정 판정에 맞는 범위로 대장에 추가됩니다.${confirmed.assessment.conditions.length > 0 ? ` 승격 조건 ${confirmed.assessment.conditions.length}개는 대장에 "이행 확인 전"으로 함께 표시됩니다.` : ""}`,
+            : `등록하면 Tier ${confirmed.assessment.tier}, 확정 판정에 맞는 범위로 대장에 추가돼요.${confirmed.assessment.conditions.length > 0 ? ` 승격 조건 ${confirmed.assessment.conditions.length}개는 대장에 "이행 확인 전"으로 함께 표시돼요.` : ""}`,
       ),
     ),
-    busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 요청서 초안을 만드는 중입니다. 끝나면 요약과 부서별 요청서가 채워집니다.") : null,
+    busy && ctx.running === "documents" ? h("p", { class: "running-note no-print" }, spinner(), " 요청서 초안을 만드는 중이에요. 끝나면 요약과 부서별 요청서가 채워져요.") : null,
     reportArticle(model),
     h("details", { class: "copy-source no-print" }, h("summary", null, "복사용 텍스트 보기"), h("pre", { class: "report-text", tabindex: "0" }, text)),
   );
@@ -1946,7 +1946,7 @@ function viewNew() {
     { class: "page" },
     h("a", { class: "back-link", href: "#/queue" }, "← 심사 큐"),
     h("h1", null, "직접 입력"),
-    h("p", { class: "lead" }, "심사할 건을 직접 만들어 봅니다. 입력한 내용은 이 브라우저의 저장소에만 남고, '심사 시작'을 누르면 가린 텍스트가 서버를 거쳐 모델로 전달됩니다."),
+    h("p", { class: "lead" }, "심사할 건을 직접 만들어 봐요. 입력한 내용은 이 브라우저의 저장소에만 남고, '심사 시작'을 누르면 가린 텍스트가 서버를 거쳐 모델로 전달돼요."),
     h("p", { class: "alert alert-warn input-warning-box" }, h("strong", null, L.INPUT_WARNING)),
     Object.keys(errors).length > 0 ? h("p", { class: "alert alert-danger", role: "alert" }, `입력을 확인해 주세요: ${Object.values(errors).join(" ")}`) : null,
     h(
@@ -1977,7 +1977,7 @@ function viewNew() {
           number("monthlyCount", "월 처리 건수"),
           number("minutesPerItem", "지금 사람이 건당 쓰는 시간(분)"),
           number("reviewMinutesPerItem", "자동화 후 건당 검수 시간(분)"),
-          number("inputCharsPerItem", "건당 입력 글자 수(추정)", "실물이 없을 때만 쓰는 값입니다."),
+          number("inputCharsPerItem", "건당 입력 글자 수(추정)", "실물이 없을 때만 쓰는 값이에요."),
           number("outputCharsPerItem", "건당 출력 글자 수(추정)"),
           number("users", "사용 인원"),
           number("buildHours", "구축 공수(시간)"),
@@ -1996,7 +1996,7 @@ function viewNew() {
           select("accountType", "계정 종류", L.ACCOUNT_LABELS, draft.accountType),
           select("declaredPersonalData", "개인정보를 다루는가(신청자 신고)", { no: "개인정보 없음", yes: "개인정보 있음" }, draft.declaredPersonalData === true ? "yes" : "no"),
           text("owner", "소유자", { maxlength: "60" }),
-          text("backupOwner", "대체 담당자", { maxlength: "60" }, "비워 두면 미지정으로 봅니다."),
+          text("backupOwner", "대체 담당자", { maxlength: "60" }, "비워 두면 미지정으로 봐요."),
           select("desiredScope", "희망 범위", L.SCOPE_LABELS, draft.desiredScope),
         ),
       ),
@@ -2004,7 +2004,7 @@ function viewNew() {
         "fieldset",
         null,
         h("legend", null, "실물(선택)"),
-        h("p", { class: "hint" }, "실제로 쓰는 프롬프트와 입력 샘플을 붙여넣으면 결정적 검사와 비용 계산이 실물을 기준으로 합니다. 샘플은 한 줄에 한 건입니다."),
+        h("p", { class: "hint" }, "실제로 쓰는 프롬프트와 입력 샘플을 붙여넣으면 결정적 검사와 비용 계산이 실물을 기준으로 해요. 샘플은 한 줄에 한 건이에요."),
         area("prompt", "프롬프트", 8, null),
         area("sample", "샘플(줄 단위)", 8, null),
         inputWarning(),
@@ -2061,7 +2061,7 @@ function viewRegistry() {
     h(
       "p",
       { class: "lead" },
-      `이미 등록된 봇 ${rows.length}건(시드 ${REGISTRY.length}건 + 화면에서 등록한 ${state.registry.length}건). ③ 대장 대조는 이 목록과 새 신청의 단계를 비교합니다(한 번에 ${L.INPUT_LIMITS.registry}건까지).`,
+      `이미 등록된 봇 ${rows.length}건(시드 ${REGISTRY.length}건 + 화면에서 등록한 ${state.registry.length}건). ③ 대장 대조는 이 목록과 새 신청의 단계를 비교해요(한 번에 ${L.INPUT_LIMITS.registry}건까지).`,
     ),
     table({
       caption: "기존 봇 목록",
@@ -2069,7 +2069,7 @@ function viewRegistry() {
       columns: [{ label: "이름" }, { label: "팀" }, { label: "소유자" }, { label: "도구·계정" }, { label: "등급" }, { label: "범위" }, { label: "단계" }, { label: "설명" }, { label: "구분" }, { label: "관리" }],
       rows,
     }),
-    h("p", { class: "muted small" }, "시드 항목은 가상의 설정이라 지울 수 없습니다. 화면에서 등록한 항목은 이 브라우저의 저장소에만 있습니다."),
+    h("p", { class: "muted small" }, "시드 항목은 가상의 설정이라 지울 수 없어요. 화면에서 등록한 항목은 이 브라우저의 저장소에만 있어요."),
   );
 }
 
@@ -2078,7 +2078,7 @@ function viewRegistry() {
 function onAssumptionChange(key, raw) {
   const value = L.parseAssumptionInput(raw);
   if (value === null) {
-    runtime.assumptionError = "0보다 큰 숫자를 입력해 주세요. 값을 바꾸지 않았습니다.";
+    runtime.assumptionError = "0보다 큰 숫자를 입력해 주세요. 값을 바꾸지 않았어요.";
     render();
     return;
   }
@@ -2099,7 +2099,7 @@ function onAssumptionReset() {
   } catch {
     runtime.storageFailed = true;
   }
-  toast("가정값을 기본값으로 되돌렸습니다.");
+  toast("가정값을 기본값으로 되돌렸어요.");
   render();
 }
 
@@ -2114,7 +2114,7 @@ function viewAssumptions() {
     h(
       "p",
       { class: "lead" },
-      "비용 계산에 쓰는 값입니다. 바꾸면 아직 확정하지 않은 건의 비용·판정 제안이 다시 계산됩니다. 확정한 건은 확정 시점의 값으로 굳어 있습니다.",
+      "비용 계산에 쓰는 값이에요. 바꾸면 아직 확정하지 않은 건의 비용·판정 제안이 다시 계산돼요. 확정한 건은 확정 시점의 값으로 굳어 있어요.",
     ),
     runtime.assumptionError ? h("p", { class: "alert alert-danger", role: "alert" }, runtime.assumptionError) : null,
     h(
@@ -2148,7 +2148,7 @@ function viewAssumptions() {
           h(
             "p",
             { class: "hint" },
-            !note || note === "가정값" ? "출처 없이 정한 가정값입니다. 조직의 실제 값으로 바꿔 쓰세요." : note,
+            !note || note === "가정값" ? "출처 없이 정한 가정값이에요. 조직의 실제 값으로 바꿔 쓰세요." : note,
             ` 기본값 ${L.fmtNumber(DEFAULT_ASSUMPTIONS[f.key], digits(f.key))} ${f.unit}.`,
           ),
         );
@@ -2158,7 +2158,7 @@ function viewAssumptions() {
       "div",
       { class: "form-actions" },
       h("button", { type: "button", class: "btn", id: "btn-assumptions-reset", disabled: changedCount === 0, onclick: onAssumptionReset }, "기본값 복원"),
-      h("span", { class: "muted small" }, changedCount === 0 ? "모든 값이 기본값입니다." : `기본값과 다른 값 ${changedCount}개. 입력 뒤 Enter 또는 칸 밖을 누르면 저장됩니다.`),
+      h("span", { class: "muted small" }, changedCount === 0 ? "모든 값이 기본값이에요." : `기본값과 다른 값 ${changedCount}개. 입력 뒤 Enter 또는 칸 밖을 누르면 저장돼요.`),
     ),
     h("h2", null, "단가표"),
     h("p", { class: "muted small" }, PRICING_NOTE),
@@ -2173,10 +2173,10 @@ function viewAssumptions() {
         h("a", { href: p.source, target: "_blank", rel: "noopener noreferrer" }, "AWS 가격 목록"),
       ]),
     }),
-    h("p", { class: "muted small" }, "배치 처리 가능으로 신청한 건은 월 AI 비용을 절반으로 계산합니다. 화면의 AI 호출 비용도 이 단가로 계산합니다."),
+    h("p", { class: "muted small" }, "배치 처리 가능으로 신청한 건은 월 AI 비용을 절반으로 계산해요. 화면의 AI 호출 비용도 이 단가로 계산해요."),
     h("h2", null, "승인 도구 목록"),
     list(APPROVED_TOOLS),
-    h("p", { class: "muted small" }, "이 목록에 있는 도구를 기업용 계정으로 쓸 때만 승인 도구로 인정합니다. 목록은 시드 데이터(가상의 설정)입니다."),
+    h("p", { class: "muted small" }, "이 목록에 있는 도구를 기업용 계정으로 쓸 때만 승인 도구로 인정해요. 목록은 시드 데이터(가상의 설정)예요."),
   );
 }
 
@@ -2190,10 +2190,10 @@ function viewAbout() {
     h(
       "p",
       { class: "lead" },
-      "AX 게이트는 직원이 개인으로 쓰던 AI 봇을 팀·부서·전사 공용으로 올리기 직전의 관문 심사를 준비하는 에이전트입니다. ",
-      "신청서와 실물(프롬프트·샘플)을 읽어 키·개인정보·사내 인프라 정보를 찾고, 업무를 단계로 나누고, 근거를 인용해 사실을 뽑고, 그 근거가 값을 뒷받침하는지 다시 검증합니다. ",
-      "규칙이 보안 등급·비용·검토 부서를 정하면, 심사 담당자가 사실을 확인하고 판정을 확정합니다. ",
-      "확정하면 에이전트가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록됩니다.",
+      "AX 게이트는 직원이 개인으로 쓰던 AI 봇을 팀·부서·전사 공용으로 올리기 직전의 관문 심사를 준비하는 에이전트예요. ",
+      "신청서와 실물(프롬프트·샘플)을 읽어 키·개인정보·사내 인프라 정보를 찾고, 업무를 단계로 나누고, 근거를 인용해 사실을 뽑고, 그 근거가 값을 뒷받침하는지 다시 검증해요. ",
+      "규칙이 보안 등급·비용·검토 부서를 정하면, 심사 담당자가 사실을 확인하고 판정을 확정해요. ",
+      "확정하면 에이전트가 부서별 확인 요청서 초안을 쓰고, 모든 부서가 승인해야 대장에 등록돼요.",
     ),
     h("h2", null, "누가 무엇을 하는가"),
     table({
@@ -2201,22 +2201,22 @@ function viewAbout() {
       cardify: true,
       columns: [{ label: "주체" }, { label: "맡는 일" }, { label: "비고" }],
       rows: [
-        [badge("양식", "neutral"), "건수 · 시간 · 계정 · 소유자", "신청자가 숫자와 선택지로 적습니다."],
-        [badge("정규식", "regex"), "키·토큰 · 이메일 · 전화 · 주민번호 · 카드번호 · 사내 인프라(사설 IP, 사내 도메인, 접속 문자열) 탐지와 가리기", "브라우저와 서버에서 실행합니다. AI가 낮출 수 없는 하한입니다."],
-        [badge("AI", "ai"), "단계 분해 · 사실 추출 · 근거 검증 · 중복 판단 · 부서별 요청서", "열거형·예/아니오·인용문·짧은 문장만 냅니다. 인용문은 서버가 원문과 대조하고, 두 번째 호출이 값을 뒷받침하는지 검증합니다."],
-        [badge("규칙", "rules"), "등급 · 비용 · 되묻기 · 검토 부서 · 판정 제안", "rules.js가 계산합니다. 같은 입력이면 항상 같은 결과입니다."],
-        [badge("사람", "human"), "사실 수정 · 판정 확정 · 부서 회신 · 대장 등록", "담당자가 고친 값이 가장 우선합니다. 수정 기록이 남습니다."],
+        [badge("양식", "neutral"), "건수 · 시간 · 계정 · 소유자", "신청자가 숫자와 선택지로 적어요."],
+        [badge("정규식", "regex"), "키·토큰 · 이메일 · 전화 · 주민번호 · 카드번호 · 사내 인프라(사설 IP, 사내 도메인, 접속 문자열) 탐지와 가리기", "브라우저와 서버에서 실행해요. AI가 낮출 수 없는 하한이에요."],
+        [badge("AI", "ai"), "단계 분해 · 사실 추출 · 근거 검증 · 중복 판단 · 부서별 요청서", "열거형·예/아니오·인용문·짧은 문장만 내요. 인용문은 서버가 원문과 대조하고, 두 번째 호출이 값을 뒷받침하는지 검증해요."],
+        [badge("규칙", "rules"), "등급 · 비용 · 되묻기 · 검토 부서 · 판정 제안", "rules.js가 계산해요. 같은 입력이면 항상 같은 결과예요."],
+        [badge("사람", "human"), "사실 수정 · 판정 확정 · 부서 회신 · 대장 등록", "담당자가 고친 값이 가장 우선해요. 수정 기록이 남아요."],
       ],
     }),
     h("h2", null, "에이전트가 하는 일과 하지 않는 일"),
     h(
       "p",
       null,
-      "읽기(실물 검사) → 판단(사실 추출과 근거 검증, 대장 대조) → 연결(검토 부서 라우팅) → 작성(부서별 요청서) → 넘기기(담당자 확정, 부서 회신)의 순서로 일합니다. ",
-      "심사 경로는 매번 같으므로 모델이 다음 할 일을 스스로 고르지 않는 고정 경로로 구현했습니다. 결과를 예측하고 검증하기 쉽고, 단계 로그에는 실제로 실행한 단계만 남습니다. ",
-      "에이전트는 등급·금액·부서 목록을 정하지 않고, 요청서를 발송하지 않으며, 판정을 확정하지 않습니다.",
+      "읽기(실물 검사) → 판단(사실 추출과 근거 검증, 대장 대조) → 연결(검토 부서 라우팅) → 작성(부서별 요청서) → 넘기기(담당자 확정, 부서 회신)의 순서로 일해요. ",
+      "심사 경로는 매번 같으므로 모델이 다음 할 일을 스스로 고르지 않는 고정 경로로 구현했어요. 결과를 예측하고 검증하기 쉽고, 단계 로그에는 실제로 실행한 단계만 남아요. ",
+      "에이전트는 등급·금액·부서 목록을 정하지 않고, 요청서를 발송하지 않으며, 판정을 확정하지 않아요.",
     ),
-    h("p", { class: "muted small" }, "기본 설정에서 모든 단계가 Claude Sonnet 4.6을 Amazon Bedrock으로 호출합니다(사실 추출, 근거 검증, 대장 대조, 요청서). 대장 대조는 처음에 더 싼 Claude Haiku 4.5로 했으나 같은 입력에서 판정이 달라지는 일이 있어 바꿨습니다. 실제로 쓴 모델은 각 단계에 표시됩니다."),
+    h("p", { class: "muted small" }, "기본 설정에서 모든 단계가 Claude Sonnet 4.6을 Amazon Bedrock으로 호출해요(사실 추출, 근거 검증, 대장 대조, 요청서). 대장 대조는 처음에 더 싼 Claude Haiku 4.5로 했으나 같은 입력에서 판정이 달라지는 일이 있어 바꿨어요. 실제로 쓴 모델은 각 단계에 표시돼요."),
     h("h2", null, "등급 기준"),
     table({
       caption: "보안 등급(참고 기준)",
@@ -2231,20 +2231,20 @@ function viewAbout() {
     h(
       "ul",
       { class: "plain-list" },
-      h("li", null, "정규식이 찾은 개인정보는 개인정보 '예', 사내 인프라 정보는 미공개 정보 '예'로 AI 판단과 무관하게 계산합니다."),
-      h("li", null, "'모름'은 위험한 쪽으로 계산합니다."),
-      h("li", null, "등급을 낮추는 AI 값은 인용문이 원문에 있고(코드 대조) 그 값을 뒷받침할 때(근거 검증)만 인정합니다. 아니면 '모름'입니다."),
-      h("li", null, "사용 범위가 넓을수록 조건이 쌓입니다: 팀(비용 상한) → 부서(공용 사용 안내) → 전사(사용 기록 보관, 정보보안팀 정식 승인)."),
+      h("li", null, "정규식이 찾은 개인정보는 개인정보 '예', 사내 인프라 정보는 미공개 정보 '예'로 AI 판단과 무관하게 계산해요."),
+      h("li", null, "'모름'은 위험한 쪽으로 계산해요."),
+      h("li", null, "등급을 낮추는 AI 값은 인용문이 원문에 있고(코드 대조) 그 값을 뒷받침할 때(근거 검증)만 인정해요. 아니면 '모름'이에요."),
+      h("li", null, "사용 범위가 넓을수록 조건이 쌓여요: 팀(비용 상한) → 부서(공용 사용 안내) → 전사(사용 기록 보관, 정보보안팀 정식 승인)."),
       h("li", null, "우선순위: 담당자 수정 > 정규식 하한 > AI."),
     ),
     h("h2", null, "한계"),
     h(
       "ul",
       { class: "plain-list" },
-      h("li", null, "심사 담당 팀, 장면, 시드 8건, 대장, 승인 도구 목록은 모두 가상의 설정이며 합성 데이터입니다."),
-      h("li", null, "토큰 수는 글자 수로 어림한 값이고 시급·환율·공수는 가정값입니다."),
-      h("li", null, "정규식은 닉네임이나 채팅 원문처럼 형식이 없는 개인정보를 잡지 못합니다."),
-      h("li", null, "등급 기준은 참고 기준이며 법률 자문이 아닙니다."),
+      h("li", null, "심사 담당 팀, 장면, 시드 8건, 대장, 승인 도구 목록은 모두 가상의 설정이며 합성 데이터예요."),
+      h("li", null, "토큰 수는 글자 수로 어림한 값이고 시급·환율·공수는 가정값이에요."),
+      h("li", null, "정규식은 닉네임이나 채팅 원문처럼 형식이 없는 개인정보를 잡지 못해요."),
+      h("li", null, "등급 기준은 참고 기준이며 법률 자문이 아니에요."),
     ),
   );
 }
@@ -2272,9 +2272,9 @@ function crashView(err, route) {
   return h(
     "div",
     { class: "page" },
-    h("h1", null, "화면을 그리지 못했습니다"),
+    h("h1", null, "화면을 그리지 못했어요"),
     h("p", { class: "alert alert-danger" }, `오류: ${err && err.message ? err.message : "알 수 없는 오류"}`),
-    h("p", null, "저장된 진행 상태가 지금 버전과 맞지 않을 수 있습니다. 이 건만 초기화하거나 화면 위의 '전체 초기화'를 눌러 주세요."),
+    h("p", null, "저장된 진행 상태가 지금 버전과 맞지 않을 수 있어요. 이 건만 초기화하거나 화면 위의 '전체 초기화'를 눌러 주세요."),
     route.name === "case"
       ? h(
           "button",
@@ -2314,7 +2314,7 @@ function tick() {
   if (!el || !runtime.run) return;
   const def = L.STEP_DEFS.find((d) => d.id === runtime.run.step);
   const sec = Math.floor((Date.now() - runtime.run.startedAt) / 1000);
-  const slow = sec >= 10 ? " · 모델 응답을 기다리고 있습니다(보통 5~30초 걸립니다)" : "";
+  const slow = sec >= 10 ? " · 모델 응답을 기다리고 있어요(보통 5~30초 걸려요)" : "";
   el.textContent = `${def ? `${L.STEP_MARKS[def.no - 1]} ${def.name}` : "단계"} 실행 중 · ${sec}초 경과${slow}`;
 }
 
@@ -2420,5 +2420,5 @@ try {
 } catch (err) {
   console.error(err);
   const app = $("app");
-  if (app) app.replaceChildren(h("p", { class: "alert alert-danger" }, `화면을 시작하지 못했습니다: ${err && err.message ? err.message : "알 수 없는 오류"}`));
+  if (app) app.replaceChildren(h("p", { class: "alert alert-danger" }, `화면을 시작하지 못했어요: ${err && err.message ? err.message : "알 수 없는 오류"}`));
 }
